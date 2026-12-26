@@ -1368,7 +1368,7 @@
       ".zotero-view-item-main { min-width:0; }",
       ".zotero-view-item { min-width:0; overflow-x:hidden; }",
       'item-pane-custom-section[data-pane="' + PANE_SECTION_ID + '"], collapsible-section[data-pane="' + PANE_SECTION_ID + '"], collapsible-section[data-pane="' + PANE_SECTION_ID + '"] > .body, .zls-pane-body { min-width:0; max-width:100%; width:100%; box-sizing:border-box; }',
-      ".zls-pane { display:flex; flex-direction:column; gap:6px; padding:3px 2px 6px; font-size:11.5px; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:hidden; contain:inline-size; }",
+      ".zls-pane { display:flex; flex-direction:column; gap:6px; padding:3px 6px 6px 2px; font-size:11.5px; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:hidden; contain:inline-size; }",
       ".zls-pane-head { position:relative; display:flex; align-items:flex-start; justify-content:space-between; gap:6px; padding:6px 7px; border-radius:8px; border:1px solid rgba(5,150,105,0.28); border-left:2.5px solid #059669; background:linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 2px rgba(15,23,42,0.04); width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow:visible; }",
       "@media (prefers-color-scheme: dark) { .zls-pane-head { border-color:rgba(20,184,166,0.32); border-left-color:#34d399; background:linear-gradient(180deg, rgba(15,23,42,0.76) 0%, rgba(9,14,26,0.90) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.045); } }",
       ".zls-pane-brand { display:flex; align-items:flex-start; gap:7px; min-width:0; flex:1 1 0; width:0; overflow:hidden; }",
@@ -1394,8 +1394,8 @@
       ".zls-pane-dock-btn { appearance:none; box-sizing:border-box; margin:0; width:18px; height:18px; min-width:18px; padding:0; border-radius:4.5px; border:1px solid rgba(148,163,184,0.24); background:rgba(15,23,42,0.08); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex:0 0 18px; }",
       "@media (prefers-color-scheme: dark) { .zls-pane-dock-btn { background:rgba(15,23,42,0.38); } }",
       ".zls-pane-dock-btn:hover { border-color:currentColor; }",
-      ".zls-pane-annun-top { display:flex; align-items:center; justify-content:space-between; gap:5px; min-width:0; }",
-      ".zls-pane-kicker { font-size:8.6px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; opacity:0.72; }",
+      ".zls-pane-annun-top { display:flex; align-items:center; justify-content:space-between; gap:5px; min-width:0; width:100%; box-sizing:border-box; }",
+      ".zls-pane-kicker { font-size:8.6px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; opacity:0.72; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }",
       ".zls-pane-meter-wrap { display:inline-flex; align-items:center; gap:4px; flex:0 0 auto; }",
       ".zls-pane-seg-meter { display:inline-flex; align-items:center; gap:1.5px; padding:1.5px 2.5px; border-radius:4px; background:rgba(15,23,42,0.12); border:1px solid rgba(148,163,184,0.24); }",
       "@media (prefers-color-scheme: dark) { .zls-pane-seg-meter { background:rgba(8,12,20,0.58); } }",
@@ -1403,7 +1403,7 @@
       ".zls-pane-seg.is-ok { background:#059669; }",
       ".zls-pane-seg.is-warn { background:#d97706; }",
       "@media (prefers-color-scheme: dark) { .zls-pane-seg.is-ok { background:#34d399; box-shadow:0 0 4px rgba(52,211,153,0.55); } .zls-pane-seg.is-warn { background:#fbbf24; box-shadow:0 0 4px rgba(251,191,36,0.55); } }",
-      ".zls-pane-meter-lbl { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.8px; font-weight:800; font-variant-numeric:tabular-nums; }",
+      ".zls-pane-meter-lbl { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.8px; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; flex-shrink:0; }",
       ".zls-pane-meter-lbl.is-ok { color:#047857; } .zls-pane-meter-lbl.is-warn { color:#b45309; }",
       "@media (prefers-color-scheme: dark) { .zls-pane-meter-lbl.is-ok { color:#34d399; } .zls-pane-meter-lbl.is-warn { color:#fbbf24; } }",
       ".zls-pane-bezel { display:flex; flex-direction:column; gap:4px; padding:5px; border-radius:8px; border:1px solid rgba(5,150,105,0.26); border-left:2.5px solid #059669; background:linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%); box-shadow:inset 0 1px 2px rgba(15,23,42,0.04); box-sizing:border-box; }",
@@ -2183,6 +2183,20 @@
         if (!_usingMenuManager) {
           registerMenusOnWindow(win);
         }
+        try {
+          const pgz =
+            win?.AporiaPipelineGuideZotero ||
+            (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+            Zotero?.AporiaPipelineGuideZotero;
+          if (pgz && typeof pgz.bindF4DoctorShortcut === "function" && win?.document) {
+            pgz.bindF4DoctorShortcut(win, win.document, {
+              cssUri: (typeof rootURI === "string" ? rootURI : "chrome://library-sentinel/content/") + "content/pipeline-guide-zotero.css",
+              stageId: "l0-sentinel",
+              sourcePluginId: "zotero-library-sentinel@asstrole",
+              sourcePluginName: "Library Sentinel (Zotero)",
+            });
+          }
+        } catch (_) {}
       },
       async onMainWindowUnload(win) {
         teardownSharedOverlaysOnWin(win);

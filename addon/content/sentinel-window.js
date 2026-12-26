@@ -457,6 +457,91 @@
     });
     right.appendChild(themeBtn);
 
+    const buildHygieneMarkdownReport = () => {
+      const rep = state.report || {};
+      const sum = rep.summary || {};
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const lines = [
+        `# Library Sentinel Hygiene Audit — ${state.scopeLabel || "My Library"} (${dateStr})`,
+        "",
+        `- **Health Score:** ${sum.healthScore ?? 100}/100 (${sum.totalItems ?? 0} items scanned)`,
+        `- **APA 7 Title Issues:** ${sum.apaCount || 0}`,
+        `- **Preprint Upgrades:** ${sum.preprintCount || 0}`,
+        `- **Missing PDFs:** ${sum.missingPdfCount || 0}`,
+        `- **Duplicate Groups:** ${sum.duplicateGroupCount || 0}`,
+        `- **Tag Case Collisions:** ${sum.tagCollisionCount || 0}`,
+        `- **Opaque PDF Filenames:** ${sum.attachmentRenameCount || 0}`,
+        "",
+      ];
+      if (Array.isArray(rep.apaIssues) && rep.apaIssues.length) {
+        lines.push("## Proposed APA 7 Title Repairs", "");
+        for (const it of rep.apaIssues.slice(0, 25)) {
+          lines.push(`- \`${it.citekey || it.key || "item"}\`: "${it.title}" -> "${it.proposedTitle}"`);
+        }
+        lines.push("");
+      }
+      if (Array.isArray(rep.tagCollisions) && rep.tagCollisions.length) {
+        lines.push("## Tag Case-Collisions", "");
+        for (const tc of rep.tagCollisions.slice(0, 25)) {
+          const vars = Array.isArray(tc.variants) ? tc.variants.map((v) => `${v.tag} (${v.count})`).join(", ") : "";
+          lines.push(`- **Canonical \`${tc.canonical}\`**: ${vars}`);
+        }
+        lines.push("");
+      }
+      return lines.join("\n");
+    };
+
+    const copyReportBtn = el(doc, "button", "zls-btn", "📋 Copy Report");
+    copyReportBtn.setAttribute("title", "Copy Library Sentinel hygiene audit summary as Markdown");
+    copyReportBtn.addEventListener("click", () => {
+      try {
+        const md = buildHygieneMarkdownReport();
+        const pgzRef = typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null;
+        const safeMd = pgzRef && typeof pgzRef.scrubZoteroText === "function" ? pgzRef.scrubZoteroText(md) : md;
+        const ch = Components?.classes?.["@mozilla.org/widget/clipboardhelper;1"]?.getService(Components.interfaces.nsIClipboardHelper);
+        if (ch) ch.copyString(safeMd);
+        else if (navigator.clipboard?.writeText) navigator.clipboard.writeText(safeMd);
+        state.statusMsg = "Copied Library Sentinel hygiene report as Markdown.";
+        render();
+      } catch (_) {}
+    });
+    right.appendChild(copyReportBtn);
+
+    const shareKitBtn = el(doc, "button", "zls-btn", "🎁 + Share Kit");
+    shareKitBtn.setAttribute("title", "Stage privacy-scrubbed Hygiene Audit Report (.md) into the Colleague Share Kit Cart");
+    shareKitBtn.addEventListener("click", async () => {
+      try {
+        const z = getZotero();
+        const stageFn = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.stageAssetsInShareKit;
+        if (typeof stageFn !== "function") {
+          state.statusMsg = "Install or enable Taxonomy Triage to stage reports into the Colleague Share Kit Cart.";
+          render();
+          return;
+        }
+        const dateISO = new Date().toISOString().slice(0, 10);
+        const md = buildHygieneMarkdownReport();
+        await stageFn(
+          [
+            {
+              id: `ext_sentinel_hygiene_${dateISO}`,
+              title: `Library Sentinel Hygiene Report (${state.scopeLabel || "Library"})`,
+              fileName: `Sentinel_Hygiene_Report_${dateISO}.md`,
+              ext: ".md",
+              content: md,
+              tags: ["#library-sentinel", "#hygiene-audit"],
+            },
+          ],
+          { parentWin: window, openShareTab: true }
+        );
+        state.statusMsg = "Staged Hygiene Report (.md) into Colleague Share Kit Cart.";
+        render();
+      } catch (e) {
+        state.statusMsg = "Share Kit staging failed: " + (e.message || e);
+        render();
+      }
+    });
+    right.appendChild(shareKitBtn);
+
     const openSentinelStudioGuide = () => {
       if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
         AporiaPipelineGuideZotero.openStudioGuideDialog(doc, "library-sentinel", {
@@ -490,21 +575,22 @@
       guideBtn.setAttribute("title", "Open Library Sentinel — 5-Tab Visual Guide");
       guideBtn.addEventListener("click", openSentinelStudioGuide);
     }
+    const brandRight = el(doc, "span", "zls-brand-right");
     if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.createBetaBadge === "function") {
-      right.appendChild(AporiaPipelineGuideZotero.createBetaBadge(doc, {
+      brandRight.appendChild(AporiaPipelineGuideZotero.createBetaBadge(doc, {
         stageId: "l0",
         sourcePluginId: "zotero-library-sentinel@asstrole",
         sourcePluginName: "Library Sentinel (Zotero)",
       }));
     }
     if (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero.createDoctorIconButton) {
-      right.appendChild(AporiaPipelineGuideZotero.createDoctorIconButton(doc, {
+      brandRight.appendChild(AporiaPipelineGuideZotero.createDoctorIconButton(doc, {
         stageId: "l0",
         sourcePluginId: "zotero-library-sentinel@asstrole",
         sourcePluginName: "Library Sentinel (Zotero)",
       }));
     }
-    right.appendChild(guideBtn);
+    brandRight.appendChild(guideBtn);
     const openSentCc = () => {
       try {
         const z = getZotero();
@@ -529,7 +615,13 @@
     aaSeal.appendChild(aaSealImg);
     aaSeal.addEventListener("click", openSentCc);
     aaPair.appendChild(aaSeal);
-    right.appendChild(aaPair);
+    brandRight.appendChild(aaPair);
+
+    const headerTop = el(doc, "div", "zls-header-top");
+    if (brand.parentNode === header) header.removeChild(brand);
+    headerTop.appendChild(brand);
+    headerTop.appendChild(brandRight);
+    header.appendChild(headerTop);
     header.appendChild(right);
     root.appendChild(header);
 
@@ -547,7 +639,52 @@
       root.appendChild(guideBox);
     }
 
-    const s = (state.report && state.report.summary) || { apaCount: 0, preprintCount: 0, missingPdfCount: 0, duplicateGroupCount: 0, tagCollisionCount: 0, attachmentRenameCount: 0 };
+    const s = (state.report && state.report.summary) || { healthScore: 100, apaCount: 0, preprintCount: 0, missingPdfCount: 0, duplicateGroupCount: 0, tagCollisionCount: 0, attachmentRenameCount: 0 };
+
+    // 6-Lamp Avionics Hygiene Telemetry Annunciator Bezel (1:1 parity with Obsidian LibrarySentinelSidebarView)
+    const bezelCard = el(doc, "div", "zls-annun-bezel");
+    const annunHead = el(doc, "div", "zls-annun-head");
+    annunHead.appendChild(el(doc, "span", "zls-annun-kicker", "HYGIENE TELEMETRY ANNUNCIATOR · " + String(state.scopeLabel || "MY LIBRARY").toUpperCase()));
+    const lampSpecs = [
+      { id: "apa", kicker: "APA 7 TITLES", count: s.apaCount || 0, okTxt: "CLEAN", warnTxt: (s.apaCount || 0) + " FIX" + ((s.apaCount || 0) === 1 ? "" : "ES") },
+      { id: "preprints", kicker: "PREPRINTS", count: s.preprintCount || 0, okTxt: "PUBLISHED", warnTxt: (s.preprintCount || 0) + " PREPRINT" + ((s.preprintCount || 0) === 1 ? "" : "S") },
+      { id: "missing-pdf", kicker: "FULL TEXT PDF", count: s.missingPdfCount || 0, okTxt: "ATTACHED", warnTxt: (s.missingPdfCount || 0) + " MISSING" },
+      { id: "duplicates", kicker: "DUPLICATES", count: s.duplicateGroupCount || 0, okTxt: "0 DUPES", warnTxt: (s.duplicateGroupCount || 0) + " GROUP" + ((s.duplicateGroupCount || 0) === 1 ? "" : "S") },
+      { id: "tags", kicker: "TAG CASE", count: s.tagCollisionCount || 0, okTxt: "UNIFIED", warnTxt: (s.tagCollisionCount || 0) + " COLLISION" + ((s.tagCollisionCount || 0) === 1 ? "" : "S") },
+      { id: "filenames", kicker: "PDF FILENAMES", count: s.attachmentRenameCount || 0, okTxt: "CLEAN", warnTxt: (s.attachmentRenameCount || 0) + " OPAQUE" },
+    ];
+    const cleanLampCount = lampSpecs.filter((l) => l.count === 0).length;
+    const meterRight = el(doc, "div", "zls-annun-meter-wrap");
+    const segTrack = el(doc, "div", "zls-annun-segs");
+    for (let si = 0; si < lampSpecs.length; si++) {
+      segTrack.appendChild(el(doc, "span", "zls-annun-seg " + (lampSpecs[si].count === 0 ? "is-ok" : "is-warn")));
+    }
+    meterRight.appendChild(segTrack);
+    meterRight.appendChild(el(doc, "span", "zls-annun-readout", cleanLampCount + "/6 CLEAN · " + (s.healthScore ?? 100) + "/100"));
+    annunHead.appendChild(meterRight);
+    bezelCard.appendChild(annunHead);
+
+    const lampGrid = el(doc, "div", "zls-annun-grid");
+    for (let li = 0; li < lampSpecs.length; li++) {
+      const lp = lampSpecs[li];
+      const tone = lp.count === 0 ? "is-ok" : "is-warn";
+      const lampBtn = el(doc, "button", "zls-annun-lamp " + tone + (state.tab === lp.id ? " is-selected" : ""));
+      lampBtn.setAttribute("type", "button");
+      lampBtn.setAttribute("title", "Click to inspect " + lp.kicker);
+      const lTop = el(doc, "div", "zls-annun-lamp-top");
+      lTop.appendChild(el(doc, "span", "zls-annun-led " + tone));
+      lTop.appendChild(el(doc, "span", "zls-annun-lamp-kicker", lp.kicker));
+      lampBtn.appendChild(lTop);
+      lampBtn.appendChild(el(doc, "div", "zls-annun-lamp-val", lp.count === 0 ? lp.okTxt : lp.warnTxt));
+      lampBtn.addEventListener("click", () => {
+        state.tab = lp.id;
+        render();
+      });
+      lampGrid.appendChild(lampBtn);
+    }
+    bezelCard.appendChild(lampGrid);
+    root.appendChild(bezelCard);
+
     const tabs = el(doc, "div", "zls-tabs");
     const tabDefs = [
       ["apa", "APA 7 Titles (" + s.apaCount + ")"],

@@ -47,15 +47,32 @@
 
 .zls-header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
+  flex-direction: column;
+  gap: 8px;
   padding: 9px 13px;
   border-radius: 10px;
   background: var(--zls-bezel-bg);
   border: 1px solid color-mix(in srgb, var(--zls-accent) 30%, var(--zls-border));
   box-shadow: var(--zls-bezel-inset), 0 3px 12px rgba(2, 6, 23, 0.2);
+}
+
+.zls-header-top {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.zls-brand-right {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .zls-brand {
@@ -136,6 +153,141 @@
 
 .zls-tabs .zls-btn.is-active {
   box-shadow: inset 0 -2px 0 var(--zls-accent), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.zls-annun-bezel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--zls-bezel-bg);
+  border: 1px solid color-mix(in srgb, var(--zls-accent) 26%, var(--zls-border));
+  box-shadow: var(--zls-bezel-inset);
+}
+
+.zls-annun-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.zls-annun-kicker {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--zls-muted);
+}
+
+.zls-annun-meter-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.zls-annun-segs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.zls-annun-seg {
+  width: 11px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--zls-border);
+}
+
+.zls-annun-seg.is-ok {
+  background: var(--zls-ok);
+}
+
+.zls-annun-seg.is-warn {
+  background: var(--zls-warn);
+}
+
+.zls-annun-readout {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 750;
+  color: var(--zls-text);
+}
+
+.zls-annun-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(110px, 1fr));
+  gap: 6px;
+}
+
+.zls-annun-lamp {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--zls-border);
+  background: var(--zls-card);
+  color: var(--zls-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.zls-annun-lamp.is-ok {
+  border-color: color-mix(in srgb, var(--zls-ok) 40%, var(--zls-border));
+}
+
+.zls-annun-lamp.is-warn {
+  border-color: color-mix(in srgb, var(--zls-warn) 48%, var(--zls-border));
+}
+
+.zls-annun-lamp.is-selected {
+  box-shadow: 0 0 0 1.5px var(--zls-accent);
+}
+
+.zls-annun-lamp-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.zls-annun-led {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: var(--zls-muted);
+}
+
+.zls-annun-led.is-ok {
+  background: var(--zls-ok);
+}
+
+.zls-annun-led.is-warn {
+  background: var(--zls-warn);
+}
+
+.zls-annun-lamp-kicker {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--zls-muted);
+}
+
+.zls-annun-lamp-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 750;
+}
+
+.zls-annun-lamp.is-ok .zls-annun-lamp-val {
+  color: var(--zls-ok);
+}
+
+.zls-annun-lamp.is-warn .zls-annun-lamp-val {
+  color: var(--zls-warn);
 }
 
 .zls-root[data-theme="light"] .zls-btn.is-active,
