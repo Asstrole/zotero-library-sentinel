@@ -163,7 +163,12 @@
   border-radius: 9px;
   background: var(--zls-bezel-bg);
   border: 1px solid color-mix(in srgb, var(--zls-accent) 26%, var(--zls-border));
+  border-left: 2.5px solid var(--zls-accent);
   box-shadow: var(--zls-bezel-inset);
+}
+
+.zls-tab-batch-btn {
+  margin-left: auto;
 }
 
 .zls-annun-head {

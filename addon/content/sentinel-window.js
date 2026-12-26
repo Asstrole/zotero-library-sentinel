@@ -492,7 +492,33 @@
       return lines.join("\n");
     };
 
-    const copyReportBtn = el(doc, "button", "zls-btn", "📋 Copy Report");
+    const appendBtnSvg = (btn, paths, labelText) => {
+      const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("width", "12");
+      svg.setAttribute("height", "12");
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "2");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      svg.style.marginRight = "4px";
+      svg.style.verticalAlign = "-1.5px";
+      for (const d of paths) {
+        const p = doc.createElementNS("http://www.w3.org/2000/svg", "path");
+        p.setAttribute("d", d);
+        svg.appendChild(p);
+      }
+      btn.appendChild(svg);
+      btn.appendChild(doc.createTextNode(labelText));
+    };
+
+    const copyReportBtn = el(doc, "button", "zls-btn");
+    appendBtnSvg(
+      copyReportBtn,
+      ["M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2", "M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"],
+      "Copy Report"
+    );
     copyReportBtn.setAttribute("title", "Copy Library Sentinel hygiene audit summary as Markdown");
     copyReportBtn.addEventListener("click", () => {
       try {
@@ -508,7 +534,12 @@
     });
     right.appendChild(copyReportBtn);
 
-    const shareKitBtn = el(doc, "button", "zls-btn", "🎁 + Share Kit");
+    const shareKitBtn = el(doc, "button", "zls-btn");
+    appendBtnSvg(
+      shareKitBtn,
+      ["M20 12v10H4V12", "M2 7h20v5H2z", "M12 22V7", "M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z", "M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"],
+      "Share Kit"
+    );
     shareKitBtn.setAttribute("title", "Stage privacy-scrubbed Hygiene Audit Report (.md) into the Colleague Share Kit Cart");
     shareKitBtn.addEventListener("click", async () => {
       try {
@@ -706,6 +737,14 @@
       tb.addEventListener("click", () => { state.tab = id; render(); });
       tabs.appendChild(tb);
     }
+    if (state.tab === "apa" && state.report && Array.isArray(state.report.apaIssues) && state.report.apaIssues.length) {
+      const visPending = state.report.apaIssues.slice(0, 60).filter((x) => !state.fixedIds.has(x.id)).length;
+      if (visPending > 0) {
+        const batchBtn = el(doc, "button", "zls-btn is-primary zls-tab-batch-btn", "Apply Visible Fixes (" + visPending + ")");
+        batchBtn.addEventListener("click", applyVisibleApaFixes);
+        tabs.appendChild(batchBtn);
+      }
+    }
     root.appendChild(tabs);
 
     const list = el(doc, "div", "zls-list");
@@ -877,11 +916,6 @@
         if (totalApa > arr.length) {
           list.appendChild(el(doc, "div", "zls-sub", "Showing first " + arr.length + " of " + totalApa + " title issues."));
         }
-        const bar = el(doc, "div", "zls-row");
-        const batchBtn = el(doc, "button", "zls-btn is-primary", "Apply Visible Fixes (" + arr.filter((x) => !state.fixedIds.has(x.id)).length + ")");
-        batchBtn.addEventListener("click", applyVisibleApaFixes);
-        bar.appendChild(batchBtn);
-        list.appendChild(bar);
         for (const it of arr) {
           const isFixed = state.fixedIds.has(it.id);
           const c = el(doc, "div", "zls-card");
