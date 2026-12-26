@@ -95,16 +95,43 @@
     if (host[propName] && typeof host[propName].registerPlugin === "function") {
       const existing = host[propName];
       const extraListeners = new Set();
+      const isDeadFn = (fn) => {
+        try {
+          return typeof Components !== "undefined" && Components.utils && typeof Components.utils.isDeadWrapper === "function" && Components.utils.isDeadWrapper(fn);
+        } catch (_) {
+          return false;
+        }
+      };
       const notifyExtra = (event, detail) => {
         for (const fn of [...extraListeners]) {
-          try { fn(event, detail); } catch (_) {}
+          if (isDeadFn(fn)) {
+            extraListeners.delete(fn);
+            continue;
+          }
+          try {
+            fn(event, detail);
+          } catch (e) {
+            if (/dead object/i.test(String((e && e.message) || e || "")) || isDeadFn(fn)) {
+              extraListeners.delete(fn);
+            }
+          }
         }
       };
       if (typeof existing.subscribe !== "function" && typeof existing.onChange !== "function") {
         const polyListeners = new Set();
         const notifyPoly = (event, detail) => {
           for (const fn of [...polyListeners]) {
-            try { fn(event, detail); } catch (_) {}
+            if (isDeadFn(fn)) {
+              polyListeners.delete(fn);
+              continue;
+            }
+            try {
+              fn(event, detail);
+            } catch (e) {
+              if (/dead object/i.test(String((e && e.message) || e || "")) || isDeadFn(fn)) {
+                polyListeners.delete(fn);
+              }
+            }
           }
         };
         existing.subscribe = function (listener) {
@@ -269,7 +296,17 @@
     const listeners = new Set();
     const notify = (event, detail) => {
       for (const fn of [...listeners]) {
-        try { fn(event, detail); } catch (_) {}
+        try {
+          if (typeof Components !== "undefined" && Components.utils && typeof Components.utils.isDeadWrapper === "function" && Components.utils.isDeadWrapper(fn)) {
+            listeners.delete(fn);
+            continue;
+          }
+          fn(event, detail);
+        } catch (e) {
+          if (/dead object/i.test(String((e && e.message) || e || ""))) {
+            listeners.delete(fn);
+          }
+        }
       }
     };
     const registerPlugin = function (descriptor) {
@@ -411,7 +448,7 @@
     const yrMatch = /\b(1[5-9]\d{2}|20\d{2})\b/.exec(rawDate);
 
     let rawTags = [];
-    if (typeof item.getTags === "function") {
+    if (typeof item.getTags === "function" && (typeof item.isDataLoaded !== "function" || item.isDataLoaded("tags"))) {
       try {
         rawTags = item.getTags() || [];
       } catch (_) {}
@@ -774,12 +811,12 @@
     }
     if (enabled && !_customColumnID && typeof Zotero.ItemTreeManager.registerColumn === "function") {
       try {
-        _customColumnID = await Zotero.ItemTreeManager.registerColumn({
+        const zMajor = (Zotero && Zotero.version) ? (parseInt(String(Zotero.version), 10) || 0) : 0;
+        const colOpts = {
           dataKey: "zls-hygiene-status",
           label: "Hygiene",
           pluginID: addonID || "zotero-library-sentinel@asstrole",
           enabledTreeIDs: ["main"],
-          defaultIn: ["default"],
           showInColumnPicker: true,
           columnPickerSubMenu: false,
           zoteroPersist: ["width", "hidden", "sortDirection"],
@@ -823,7 +860,9 @@
               }
             };
           })(),
-        });
+        };
+        if (!zMajor || zMajor < 10) colOpts.defaultIn = ["default"];
+        _customColumnID = await Zotero.ItemTreeManager.registerColumn(colOpts);
       } catch (_) {}
     }
   }

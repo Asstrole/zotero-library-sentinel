@@ -72,6 +72,7 @@
     "Europe", "America", "Asia", "Africa", "Australia", "London", "Paris", "New York", "Tokyo",
     "Berlin", "Venice", "Florence", "Rome", "Athens", "Beijing", "Silicon Valley",
     "Christie's", "Sotheby's", "Beeple", "Pak", "Warhol", "Duchamp", "Rothko", "Monet", "Picasso",
+    "Belmont Report", "Helsinki", "Nuremberg",
   ];
 
   const MINOR_WORDS = new Set([
@@ -1487,7 +1488,7 @@
         doi: "10.1093/aesthj/ayac042",
         citekey: "alvarezMuseumLighting2023",
         hasPdf: true,
-        attachments: [{ key: "ATT00003", parentKey: "SENT0003", filename: "Alvarez_2023_Museum_Lighting.pdf", contentType: "application/pdf" }],
+        attachments: [{ key: "ATT00003", parentKey: "SENT0003", filename: "Alvarez_2023_Museum_Lighting.pdf", contentType: "application/pdf", title: "Museum lighting and aesthetic judgment in digital installations", creators: "Alvarez, C. & Chen, R.", year: "2023", citekey: "alvarezMuseumLighting2023" }],
         tags: ["authenticity", "Exhibitions"],
       },
       {
@@ -1526,7 +1527,7 @@
         doi: "10.1177/1609406925101122",
         citekey: "kowalskiEvaluatingReflexive2025",
         hasPdf: true,
-        attachments: [{ key: "ATT00006", parentKey: "SENT0006", filename: "Kowalski_2025_Reflexive_Rigor.pdf", contentType: "application/pdf" }],
+        attachments: [{ key: "ATT00006", parentKey: "SENT0006", filename: "Kowalski_2025_Reflexive_Rigor.pdf", contentType: "application/pdf", title: "Evaluating reflexive rigor in generic qualitative inquiry", creators: "Kowalski, E.", year: "2025", citekey: "kowalskiEvaluatingReflexive2025" }],
         tags: ["methodology"],
       },
     ];

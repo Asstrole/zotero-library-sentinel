@@ -452,6 +452,7 @@
 
     const themeBtn = el(doc, "button", "zls-btn", state.theme === "dark" ? "Light" : "Dark");
     themeBtn.addEventListener("click", () => {
+      state._userToggledTheme = true;
       state.theme = state.theme === "dark" ? "light" : "dark";
       render();
     });
@@ -582,6 +583,9 @@
         sourcePluginId: "zotero-library-sentinel@asstrole",
         sourcePluginName: "Library Sentinel (Zotero)",
       }));
+    }
+    if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.createCaptureCartButton === "function") {
+      brandRight.appendChild(AporiaPipelineGuideZotero.createCaptureCartButton(doc));
     }
     if (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero.createDoctorIconButton) {
       brandRight.appendChild(AporiaPipelineGuideZotero.createDoctorIconButton(doc, {
@@ -1153,6 +1157,39 @@
     init() {
       const args = window.arguments && window.arguments[0] ? window.arguments[0] : {};
       applyArgsInternal(args);
+      if (!window._zlsHotkeysBound) {
+        window._zlsHotkeysBound = true;
+        const tabOrder = ["apa", "preprints", "missing-pdf", "duplicates", "tags", "filenames", "frontier", "chaser"];
+        window.addEventListener("keydown", (ev) => {
+          if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey) {
+            const idx = parseInt(String(ev.key || ""), 10);
+            if (idx >= 1 && idx <= tabOrder.length) {
+              ev.preventDefault();
+              state.tab = tabOrder[idx - 1];
+              render();
+            }
+          }
+        });
+        try {
+          if (window.matchMedia) {
+            const mql = window.matchMedia("(prefers-color-scheme: light)");
+            const onSysTheme = () => {
+              if (state._userToggledTheme) return;
+              const next = detectInitialSentinelTheme();
+              if (next !== state.theme) {
+                state.theme = next;
+                render();
+              }
+            };
+            if (typeof mql.addEventListener === "function") mql.addEventListener("change", onSysTheme);
+            window.addEventListener("unload", () => {
+              try {
+                if (typeof mql.removeEventListener === "function") mql.removeEventListener("change", onSysTheme);
+              } catch (_) {}
+            }, { once: true });
+          }
+        } catch (_) {}
+      }
       render();
       maybeOpenDoctor(args);
       if (state.tab !== "chaser") {
