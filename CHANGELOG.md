@@ -1,0 +1,47 @@
+# Changelog
+
+## [1.3.0] - 2026-12-25
+
+- **Precision-Instrument UIX, Unified Zotero `7–10` `:root` Light/Dark Headers, Sticky `Apps ▾` Docks & `110+`-Selector Capture Cart v2 (`2026-12-25` Public Beta):** Shipped `N/6 CLEAN` 6-segment meter + `3×2` 6-Lamp Avionics Annunciator, lazy tag-collision fault strip with race-safe `renderSeq`, Zotero 10 `getSelectedLibraryIDs()` / `getSelectedCollection()` compatibility, `auto`-theme live Gecko `10.0.10` parity, and sanitized PDF filename renaming; standardized `76×46` dialog & `48×30` inline-`<svg>` Item-Pane Bento headers (`:root` selectors matching all `17/17` `<window>`/`<vbox>` `.xhtml` documents, title-adjacent workspace & Item-Pane `Apps ▾` / `Apps ▴` sticky ON/OFF companion toggles with live Light-Mode theme refresh, narrow `~315px` zero-clipping layout, `@media (prefers-color-scheme: light)` WCAG AA parity, `[BETA]` badge, `2px` `:focus-visible` outlines, `@media (prefers-reduced-motion: reduce)`), Gecko compartment-safe ES6 `Proxy` `Zotero.AporiaCaptureCartStore`, and Capture Cart v2 (`110+`-selector live `.aa-zdoc-privacy-veil-active` veil, `⚠️ Unredacted` AA badge + batch `✨ Smart Black-out (N)`, `⊞ 2-Col` Grid, `▲/▼` reorder, `aporia-irb-shield-v1` upload blocking, and Markdown breakout neutralization).
+- **Wave 2 Zotero `7–10` Lifecycle, XPCOM & Hygiene Hardening (`Battery 02`):** Fixed `PreferencePanes.register` script/stylesheet loading, `onStartup` menu-registration ordering (keeping Tools menu active under `consolidateMenus`), `bootstrap.js` partial-startup rollback, read-only group write guards in `importChasedReference` & Item Pane, exported `getCachedAuditItems()` for Study Chronicle L0, guarded `preferences.js` listeners (`_zlsBound`), converted Item-Pane graphics to inline Dark/Light reactive `<svg>`, broadened `sentinel-core.js` `normalizeTitleKey` to Unicode `\p{L}\p{N}`, and synced shared Zotero `7–10` Capture Cart 2.0 (`Cc`/`Ci`, 2-arg clipboard, `scrollY`/`dpr`/`drawSnapshot` blur capture, `teardownZoteroWindowOverlays`) (`Public Beta`).
+- **Pre-Launch Hardening, 5-Regression Cohort Watch & Multi-Tab Visual Studio Guide (`Battery 01`):** Expanded `evaluateStudyChronicleStaleness` across `#tag` case collisions, missing DOIs, APA 7 title-case regressions, and newly added untriaged cohort items, added Light-Mode White Bento SVG & CSS parity, upgraded to the 5-tab `Library Sentinel` Dark/Light SVG Visual Studio Guide, and integrated Zotero Privacy Capture Cart 2.0 (`Public Beta`).
+- **Study Chronicle (`L0 → L5`) & Unified Sidebar UX**: Added end-to-end `Study Chronicle` running reporting, pinnable run memory, surgical sync-zone Overall & Single-Level (`Study L0.md`..`L5.md`) Markdown saves, read-only `Inspect` vs. `Make Active` rollback safety, `🟢/🟠/⚫` project status lights with Library Sentinel `auto/on/off` staleness watch, toggleable Cross-App Zotero ↔ Obsidian sync, default-ON per-vault Study Chronicle isolation in Vault Fleet Sync, bold Orb-violet `?` help icons, Stethoscope Suite Doctor icons, and narrow-sidebar wrapping headers.
+
+### Added
+- **1-Click Batch Hygiene Actions (`Merge All Canonical` & `Rename All Visible PDFs`):** Preview-first batch tag-collision merges and PDF attachment filename normalizations directly from the Hygiene Workspace.
+- **Interactive `$0.00` Sample Hygiene Demo & Obsidian Right-Sidebar Parity:** 6-item offline sample audit mirrored 1-to-1 with Zotero Desk's dockable Library Sentinel sidebar (`sentinel-core.js` byte-identical).
+- **Opt-In Auto-Rename PDFs on Import & Unified `Aporia Atelier ▸` Menu Bus:** Cleanly unregistered `Zotero.Notifier` observer plus `L0 · LIBRARY` stage pill and purple `?` Quick Guide.
+- **Memoized Hygiene Column, Narrow Sidebar Containment & CI:** Memoized the Item-Tree `Hygiene` column (`5,000`-entry `Map`), pre-compiled APA 7 proper-noun regexes in `sentinel-core.js`, updated `openWindow()` to accept options objects, added `contain: inline-size` + `min-width: 0` so the sidebar Orb stays visible at narrow Zotero widths, and added GitHub Actions CI.
+- **Live Pipeline Cohesion Ribbon & Next-Stage Handoff (`pipeline-guide-core.js`, `pipeline-guide-zotero.js`):** Added live 9-slot chromatic spine telemetry and next-stage handoff navigation inside the Zotero Suite Pipeline Guide.
+
+
+## [1.2.0] - 2026-12-21
+
+- **Preview-First Tag Case-Collision Merger & PDF Attachment Filename Linter:** Added `Tag Collisions` (`#llm` vs `#LLM` -> dominant canonical merge) and `PDF Filenames` (`2405.01234v2.pdf` -> `{{authorYear}} - {{title}}.pdf`) tabs powered by shared `sentinel-core.js`.
+- **Branded Zotero Settings Pane, Optional `Hygiene` Item-Tree Column & `28×28` Corner Seals:** Registered a dedicated Zotero Preferences pane (protected proper nouns, filename template, polite-pool email, optional `Hygiene` column toggle) and added `28×28` top-right corner seals.
+
+## 1.1.0 (2026-12-21)
+- **In-Reader Citation Chaser (`sentinel-core.js`, `zotero-sentinel.js`, `sentinel-window.{js,css}`):** Added pure-JS reference parsing (`parseSelectedReferenceText`), bare-query lookup URL builders (`buildCitationChaserLookupUrls`), Crossref/OpenAlex candidate normalizer (`parseCitationChaserCandidate`), Unpaywall helpers (`buildUnpaywallLookupUrl`, `extractUnpaywallPdfUrl`), and Zotero import planner (`planZoteroImportItem`). Added Zotero Reader `createViewContextMenu` action **`🔎 Chase Cited Reference (Library Sentinel)…`** (plain label, zero string `icon:` for Zotero 10 React safety), explicit **`Citation Chaser`** tab with zero automatic network requests, OA PDF readiness pill, optional PDF attachment, and bidirectional `dc:relation` linking to the citing paper.
+
+## 1.0.7 (2026-12-21)
+- **Zotero 8–10 `Zotero.MenuManager` Support (`addon/content/zotero-sentinel.js`):** Implemented `registerMenusViaManager()` / `unregisterMenusViaManager()` using Fluent `library-sentinel.ftl` labels with clean XUL fallback for Zotero 7.
+
+## 1.0.6 (2026-12-21)
+- **Collection Scope, Frontier Error Handling & Zero-PII Scrub:** Wired `Audit Collection Hygiene…` to pass `collectionID` (with `Full Library` reset button), added `try/catch`/empty-query/`Enter` handling in OpenAlex Living Frontier lookup, added `"Showing first 60 of N"` notices when lists are capped, added standalone fallback message on the Aporia Atelier seal button, and synced clean `sentinel-core.js` with `obsidian-taxonomy-zotero-sync` `1.17.3`.
+
+## 1.0.5 (2026-12-21)
+- **Clickable `Aporia Atelier` Seals (`addon/content/zotero-sentinel.js`, `addon/content/sentinel-window.js`, `addon/content/sentinel-window.css`):** Upgraded the docked Library Sentinel Item Pane seal and Hygiene Workspace pill from static `<span>` elements to clickable `<button>` controls opening Command Center (with Hygiene Workspace fallback when standalone).
+
+## 1.0.2 (2026-12-21)
+- **Emerald-Teal Sidenav Icon & FTL Tooltip Fix (`addon/content/icons/sentinel-sidenav.svg`, `addon/content/zotero-sentinel.js`):** Replaced the unstyled black `currentColor` shield with a crisp emerald-teal shield + checkmark matching the Bento logo, and registered `library-sentinel.ftl` on startup and window load so the header label and hover tooltip render properly in Zotero 7–10.
+- **Bento Item Pane Card (`addon/content/zotero-sentinel.js`):** Upgraded the Item Pane section to match `Citation Provenance Auditor` `v1.0.6` and `Research Radar` with a `52×31` `logo-bento.svg` header, `Author et al. · Year` byline, APA 7 / Preprint / PDF / DOI / Citekey status pills, proposed title preview, and quick **`Apply APA 7`**, **`Check Upgrade`**, and **`↗ Hygiene Workspace`** actions.
+
+## 1.0.1 (2026-12-20)
+- **Dedicated `20×20` Sidenav Icon (`addon/content/icons/sentinel-sidenav.svg`, `addon/content/zotero-sentinel.js`):** Prevents right-rail icon cropping inside Zotero's Item Pane.
+- **Actionable Hygiene Workspace (`addon/content/sentinel-window.js`):** Added per-card **`Apply Fix`**, batch **`Apply Visible Fixes`**, **`Select in Zotero`**, **`Check Upgrade (Crossref)`** (with explicit offline banner) + non-destructive **`Apply Upgrade (Keep Notes & Annotations)`**, and **`Copy Markdown`** / **`Save as Zotero Note`** for the Living Frontier digest.
+
+## 1.0.0 (2026-12-20)
+- Initial local scaffold for Zotero 7–10 (`strict_min_version: 6.999`, `strict_max_version: 10.*`).
+- Byte-identical `sentinel-core.js` shared with `obsidian-taxonomy-zotero-sync` (`1.11.0`).
+- Dual-mode `zotero-sentinel.js` adapter (`Zotero.ResearcherSuiteRegistry`, Tools/Item/Collection menus, `ItemPaneManager` section, non-destructive `saveTx()` updates, opt-in `Zotero.HTTP.request` Crossref/OpenAlex checks).
+- Standalone OLED Dark / Light `sentinel-window.xhtml` dashboard (`Hygiene` tabs + opt-in Living Frontier digest).

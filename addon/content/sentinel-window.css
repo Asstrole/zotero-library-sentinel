@@ -1,0 +1,337 @@
+:root {
+  --zls-bg: #080d17;
+  --zls-surface: #0f172a;
+  --zls-card: #162033;
+  --zls-border: #26354d;
+  --zls-text: #f1f5f9;
+  --zls-muted: #94a3b8;
+  --zls-accent: #14b8a6;
+  --zls-ok: #34d399;
+  --zls-warn: #fbbf24;
+  --zls-bad: #f87171;
+  --zls-bezel-bg: linear-gradient(180deg, rgba(15, 23, 42, 0.78) 0%, rgba(9, 14, 26, 0.92) 100%);
+  --zls-card-bg: linear-gradient(180deg, rgba(17, 25, 42, 0.76) 0%, rgba(10, 16, 29, 0.9) 100%);
+  --zls-track-bg: rgba(7, 11, 20, 0.72);
+  --zls-bezel-inset: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+.zls-root[data-theme="light"] {
+  --zls-bg: #f1f5f9;
+  --zls-surface: #ffffff;
+  --zls-card: #f8fafc;
+  --zls-border: #cbd5e1;
+  --zls-text: #0f172a;
+  --zls-muted: #475569;
+  --zls-accent: #0d9488;
+  --zls-ok: #047857;
+  --zls-warn: #b45309;
+  --zls-bad: #b91c1c;
+  --zls-bezel-bg: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  --zls-card-bg: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  --zls-track-bg: #f1f5f9;
+  --zls-bezel-inset: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.zls-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  min-height: 100vh;
+  box-sizing: border-box;
+  background: var(--zls-bg);
+  color: var(--zls-text);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+}
+
+.zls-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  background: var(--zls-bezel-bg);
+  border: 1px solid color-mix(in srgb, var(--zls-accent) 30%, var(--zls-border));
+  box-shadow: var(--zls-bezel-inset), 0 3px 12px rgba(2, 6, 23, 0.2);
+}
+
+.zls-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.zls-logo {
+  display: inline-flex;
+  align-items: center;
+  width: 76px;
+  height: 46px;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.zls-logo svg,
+.zls-logo img {
+  display: block;
+  width: 76px;
+  height: 46px;
+}
+
+.zls-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.zls-sub {
+  font-size: 11px;
+  color: var(--zls-muted);
+}
+
+.zls-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px 7px;
+  border-radius: 9px;
+  background: var(--zls-track-bg);
+  border: 1px solid color-mix(in srgb, var(--zls-accent) 24%, var(--zls-border));
+  border-left: 3px solid var(--zls-accent);
+  box-shadow: inset 0 1px 3px rgba(2, 6, 23, 0.24);
+}
+
+.zls-btn {
+  padding: 5px 11px;
+  border-radius: 6.5px;
+  border: 1px solid var(--zls-border);
+  background: var(--zls-card);
+  color: var(--zls-text);
+  font-size: 11.8px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.zls-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--zls-accent) 62%, var(--zls-border));
+}
+
+.zls-btn:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.zls-btn.is-active,
+.zls-btn.is-primary {
+  border-color: var(--zls-accent);
+  background: rgba(20, 184, 166, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.zls-tabs .zls-btn.is-active {
+  box-shadow: inset 0 -2px 0 var(--zls-accent), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.zls-root[data-theme="light"] .zls-btn.is-active,
+.zls-root[data-theme="light"] .zls-btn.is-primary {
+  background: rgba(13, 148, 136, 0.13);
+  color: #0f766e;
+}
+
+.zls-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.zls-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--zls-card-bg);
+  border: 1px solid color-mix(in srgb, var(--zls-accent) 18%, var(--zls-border));
+  border-left: 2.5px solid color-mix(in srgb, var(--zls-accent) 65%, var(--zls-border));
+  box-shadow: var(--zls-bezel-inset);
+}
+
+.zls-diff-old {
+  font-size: 11.8px;
+  color: var(--zls-muted);
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(248, 113, 113, 0.22);
+  border-left: 2.5px solid var(--zls-bad);
+  background: rgba(248, 113, 113, 0.07);
+}
+
+.zls-diff-new {
+  font-size: 12px;
+  font-weight: 650;
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(20, 184, 166, 0.26);
+  border-left: 2.5px solid var(--zls-accent);
+  background: rgba(20, 184, 166, 0.09);
+}
+
+.zls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.zls-input {
+  flex: 1 1 260px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--zls-border);
+  background: var(--zls-track-bg);
+  color: var(--zls-text);
+  font-size: 12px;
+  box-shadow: inset 0 1px 2px rgba(2, 6, 23, 0.2);
+}
+
+.zls-input:focus {
+  outline: none;
+  border-color: var(--zls-accent);
+}
+
+.zls-score {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--zls-accent) 55%, var(--zls-border));
+  background: rgba(20, 184, 166, 0.12);
+  color: var(--zls-ok);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  font-size: 11.2px;
+  letter-spacing: 0.02em;
+}
+
+/* ── Aporia Atelier Unified Brand Mark ───────────────────────────────────── */
+
+.zls-aa-brand-pair {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.zls-aa-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(124, 58, 237, 0.38);
+  background: rgba(124, 58, 237, 0.11);
+  color: #a78bfa;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.zls-aa-mark:hover {
+  background: rgba(124, 58, 237, 0.22);
+  border-color: rgba(139, 92, 246, 0.72);
+}
+
+.zls-aa-mark img {
+  display: block;
+  flex-shrink: 0;
+}
+
+.zls-root[data-theme="light"] .zls-aa-mark {
+  border-color: rgba(109, 40, 217, 0.32);
+  background: rgba(124, 58, 237, 0.08);
+  color: #5b21b6;
+}
+
+.zls-aa-corner-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(124, 58, 237, 0.44);
+  background: rgba(124, 58, 237, 0.13);
+  cursor: pointer;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.zls-aa-corner-seal:hover {
+  border-color: rgba(167, 139, 250, 0.82);
+  background: rgba(124, 58, 237, 0.24);
+}
+
+.zls-aa-corner-seal img {
+  display: block;
+}
+
+.zls-root[data-theme="light"] .zls-aa-corner-seal {
+  border-color: rgba(109, 40, 217, 0.36);
+  background: rgba(124, 58, 237, 0.09);
+}
+
+/* ── Citation Chaser Tab ─────────────────────────────────────────────────── */
+
+.zls-textarea {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.zls-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--zls-border);
+  background: var(--zls-card);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--zls-text);
+}
+
+.zls-chip.is-oa {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.14);
+  color: var(--zls-ok);
+}
+
+.zls-chip.is-meta {
+  color: var(--zls-muted);
+}
+
+.zls-check-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--zls-text);
+  cursor: pointer;
+}

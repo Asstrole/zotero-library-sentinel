@@ -1,0 +1,75 @@
+<vbox id="zls-prefpane" onload="window.LibrarySentinelPrefs &amp;&amp; window.LibrarySentinelPrefs.init()"
+      xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+      xmlns:html="http://www.w3.org/1999/xhtml">
+  <html:style>
+    #zls-prefpane .zls-brand-row { display: flex; align-items: center; gap: 10px; margin-block: 0 10px; }
+    #zls-prefpane .zls-brand-row h2 { margin: 0; font-size: 1.25em; min-width: 0; }
+    #zls-prefpane .zls-logo-graphic { width: 76px; height: 46px; flex: 0 0 auto; display: block; border-radius: 7px; }
+    #zls-prefpane .zls-aa-btn { display: inline-flex; align-items: center; gap: 5px; margin-inline-start: auto; flex: 0 0 auto; padding: 3px 9px 3px 6px; border-radius: 999px; border: 1px solid rgba(124, 58, 237, 0.38); background: rgba(124, 58, 237, 0.11); color: #a78bfa; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; line-height: 1; cursor: pointer; }
+    #zls-prefpane .zls-aa-btn:hover { background: rgba(124, 58, 237, 0.22); border-color: rgba(139, 92, 246, 0.72); }
+    #zls-prefpane .zls-aa-btn img { display: block; flex: 0 0 auto; }
+    #zls-prefpane .zls-aa-corner-seal { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 999px; border: 1px solid rgba(124, 58, 237, 0.44); background: rgba(124, 58, 237, 0.13); cursor: pointer; flex: 0 0 auto; line-height: 0; }
+    #zls-prefpane .zls-aa-corner-seal:hover { background: rgba(124, 58, 237, 0.24); border-color: rgba(167, 139, 250, 0.82); }
+    #zls-prefpane .zls-aa-corner-seal img { display: block; }
+    @media (prefers-color-scheme: light) { #zls-prefpane .zls-aa-btn { border-color: rgba(109, 40, 217, 0.32); background: rgba(124, 58, 237, 0.08); color: #5b21b6; } #zls-prefpane .zls-aa-corner-seal { border-color: rgba(109, 40, 217, 0.36); background: rgba(124, 58, 237, 0.09); } }
+    #zls-prefpane .zls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 5px; }
+    #zls-prefpane .zls-hint { opacity: 0.78; font-size: 0.9em; margin-block: 2px 8px; line-height: 1.4; }
+    #zls-prefpane .zls-card { padding: 9px 11px; margin-bottom: 10px; border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.07); }
+    #zls-prefpane .zls-input { min-width: 24em; padding: 4px 7px; }
+    #zls-prefpane .zls-status { margin-top: 6px; padding: 5px 8px; border-radius: 5px; background: rgba(16, 185, 129, 0.14); font-size: 0.9em; }
+  </html:style>
+
+  <html:div class="zls-brand-row">
+    <html:img src="chrome://library-sentinel/content/icons/logo-bento.svg" width="76" height="46" alt="" class="zls-logo-graphic"/>
+    <html:h2>Library Sentinel</html:h2>
+    <html:button id="zls-pref-aa-btn" type="button" class="zls-aa-btn" title="Aporia Atelier — Open Command Center or Hygiene Workspace">
+      <html:img src="chrome://library-sentinel/content/icons/aporia-atelier.svg" width="15" height="15" alt=""/>
+      <html:span>Aporia Atelier</html:span>
+    </html:button>
+    <html:button id="zls-pref-aa-seal" type="button" class="zls-aa-corner-seal" title="Aporia Atelier — Open Command Center or Hygiene Workspace" onclick="var b=document.getElementById('zls-pref-aa-btn');if(b)b.click();">
+      <html:img src="chrome://library-sentinel/content/icons/aporia-atelier.svg" width="22" height="22" alt=""/>
+    </html:button>
+  </html:div>
+
+  <html:div class="zls-card">
+    <html:div class="zls-hint" style="margin: 0 0 6px 0;">
+      Offline APA 7 sentence-case linter, Tag Case-Collision merger, PDF Attachment Filename linter, duplicate &amp; missing-PDF auditor, and user-triggered Crossref/OpenAlex/Unpaywall Citation Chaser.
+    </html:div>
+    <html:div class="zls-row">
+      <button id="zls-pref-open-workspace" label="Open Hygiene &amp; Citation Chaser Workspace"/>
+    </html:div>
+    <html:div id="zls-pref-status" class="zls-status" hidden="true"></html:div>
+  </html:div>
+
+  <groupbox>
+    <label><html:h2>APA 7 Sentence-Case &amp; Filename Linter</html:h2></label>
+    <html:div class="zls-row">
+      <label value="Protected Proper Nouns / Acronyms (comma-separated):"/>
+    </html:div>
+    <html:div class="zls-row">
+      <html:input id="zls-pref-proper-nouns" type="text" class="zls-input" placeholder="e.g. Foucault, Merleau-Ponty, Bayes, LaTeX, COVID-19"/>
+    </html:div>
+    <html:div class="zls-hint">Preserved verbatim during APA 7 sentence-case conversion alongside built-in acronyms and post-colon capitalization.</html:div>
+
+    <html:div class="zls-row">
+      <label value="PDF Attachment Filename Pattern:"/>
+      <html:input id="zls-pref-rename-pattern" type="text" class="zls-input" placeholder="{{authorYear}} - {{title}}"/>
+    </html:div>
+    <html:div class="zls-hint">Supported tokens: {{authorYear}}, {{firstAuthor}}, {{year}}, {{title}}, {{citekey}}, {{itemKey}}.</html:div>
+  </groupbox>
+
+  <groupbox>
+    <label><html:h2>Polite Pool &amp; Zotero Item Tree Column</html:h2></label>
+    <html:div class="zls-row">
+      <label value="Crossref / OpenAlex / Unpaywall Polite-Pool Email:"/>
+      <html:input id="zls-pref-mailto" type="email" class="zls-input" placeholder="researcher@university.edu (optional, unlocks Unpaywall OA PDFs)"/>
+    </html:div>
+    <html:div class="zls-hint">Never transmitted unless you explicitly click Check Upgrade, Living Frontier, or Search Citation Chaser.</html:div>
+    <html:div class="zls-row">
+      <html:label><html:input id="zls-pref-custom-col" type="checkbox"/> Register optional "Hygiene" status column in Zotero Item Tree</html:label>
+    </html:div>
+    <html:div class="zls-row">
+      <html:label><html:input id="zls-pref-auto-rename" type="checkbox"/> Auto-rename opaque PDF attachments on import (e.g. arXiv/publisher IDs -> pattern above)</html:label>
+    </html:div>
+  </groupbox>
+</vbox>

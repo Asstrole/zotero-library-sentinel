@@ -1,0 +1,1039 @@
+/* Library Sentinel Standalone Workspace UI — pure DOM node builders */
+(function () {
+  "use strict";
+
+  const XHTML_NS = "http://www.w3.org/1999/xhtml";
+
+  function el(doc, tag, cls, text) {
+    const node = doc.createElementNS(XHTML_NS, tag);
+    if (cls) node.setAttribute("class", cls);
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function getZotero() {
+    try {
+      return (window.opener && window.opener.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
+    } catch (_) {
+      return typeof Zotero !== "undefined" ? Zotero : null;
+    }
+  }
+
+  function detectInitialSentinelTheme() {
+    try {
+      if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.detectTheme === "function" && typeof document !== "undefined") {
+        return AporiaPipelineGuideZotero.detectTheme(document);
+      }
+      if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+        return "light";
+      }
+    } catch (_) {}
+    return "dark";
+  }
+
+  const state = {
+    tab: "apa",
+    theme: detectInitialSentinelTheme(),
+    showGuide: false,
+    scopeLabel: "My Library",
+    collectionID: null,
+    demoMode: false,
+    report: null,
+    itemIdByKey: new Map(),
+    statusMsg: "",
+    fixedIds: new Set(),
+    upgrades: new Map(),
+    frontierQuery: "",
+    frontierMd: "",
+    chaserText: "",
+    chaserCitingItemID: null,
+    chaserCitingItemKey: "",
+    chaserCitingTitle: "",
+    chaserParsed: null,
+    chaserCandidates: [],
+    chaserSelectedIdx: 0,
+    chaserAttachOaPdf: true,
+    chaserLinkDcRelation: true,
+    chaserSearching: false,
+    chaserImportResult: null,
+    chaserError: "",
+  };
+
+  function updateChaserParsed() {
+    const core = window.LibrarySentinelCore;
+    if (!core || typeof core.parseSelectedReferenceText !== "function") {
+      state.chaserParsed = null;
+      return;
+    }
+    state.chaserParsed = core.parseSelectedReferenceText(state.chaserText);
+  }
+
+  async function runCitationChaserSearch() {
+    const z = getZotero();
+    if (!z || !z.LibrarySentinel || typeof z.LibrarySentinel.searchCitationChaser !== "function") {
+      state.chaserError = "Library Sentinel host API unavailable.";
+      render();
+      return;
+    }
+    updateChaserParsed();
+    if (!state.chaserParsed || !state.chaserParsed.cleaned) {
+      state.chaserError = "Paste or select a reference, DOI, or arXiv ID first.";
+      render();
+      return;
+    }
+    state.chaserSearching = true;
+    state.chaserError = "";
+    state.chaserImportResult = null;
+    state.chaserCandidates = [];
+    state.chaserSelectedIdx = 0;
+    state.statusMsg = "Querying Crossref & OpenAlex (user-triggered)…";
+    render();
+    try {
+      const res = await z.LibrarySentinel.searchCitationChaser(state.chaserText);
+      state.chaserParsed = res.parsed || state.chaserParsed;
+      state.chaserCandidates = Array.isArray(res.candidates) ? res.candidates : [];
+      if (res.errors && res.errors.length && !state.chaserCandidates.length) {
+        state.chaserError = res.errors.join(" · ");
+      }
+      state.statusMsg = state.chaserCandidates.length
+        ? "Found " + state.chaserCandidates.length + " candidate(s). Review before importing."
+        : "No matching work returned by Crossref or OpenAlex.";
+    } catch (err) {
+      state.chaserError = "Lookup failed: " + String((err && err.message) || err);
+      state.statusMsg = "Citation lookup failed.";
+    } finally {
+      state.chaserSearching = false;
+      render();
+    }
+  }
+
+  async function runCitationChaserImport() {
+    const z = getZotero();
+    const cand = state.chaserCandidates[state.chaserSelectedIdx];
+    if (!z || !z.LibrarySentinel || !cand) return;
+    state.statusMsg = "Importing reference into Zotero…";
+    state.chaserError = "";
+    render();
+    try {
+      const res = await z.LibrarySentinel.importChasedReference(cand, {
+        collectionID: state.collectionID || null,
+        citingItemID: state.chaserCitingItemID || null,
+        attachOaPdf: Boolean(state.chaserAttachOaPdf && cand.oaPdfUrl),
+        linkDcRelation: Boolean(state.chaserLinkDcRelation && state.chaserCitingItemID),
+      });
+      if (res && res.ok) {
+        state.chaserImportResult = res;
+        const notes = ["Imported " + (res.itemKey || "item")];
+        if (res.attachedPdf) notes.push("OA PDF attached");
+        else if (res.pdfError) notes.push("metadata saved (PDF download failed)");
+        if (res.linkedRelation) notes.push("dc:relation linked");
+        state.statusMsg = notes.join(" · ");
+      } else {
+        state.chaserError = (res && res.error) || "Import failed.";
+        state.statusMsg = "Import failed.";
+      }
+    } catch (err) {
+      state.chaserError = "Import failed: " + String((err && err.message) || err);
+      state.statusMsg = "Import failed.";
+    }
+    render();
+  }
+
+  function formatCandidateCreators(creators) {
+    if (!Array.isArray(creators) || !creators.length) return "";
+    const names = creators.map((c) => c.lastName || c.name || c.firstName || "").filter(Boolean);
+    if (names.length > 3) return names.slice(0, 3).join(", ") + " et al.";
+    return names.join(", ");
+  }
+
+  function getItemId(entry) {
+    if (!entry) return null;
+    if (entry.itemID) return entry.itemID;
+    return entry.key ? (state.itemIdByKey.get(String(entry.key)) || null) : null;
+  }
+
+  function selectInZotero(entryOrId) {
+    const z = getZotero();
+    const itemID = typeof entryOrId === "object" ? getItemId(entryOrId) : entryOrId;
+    if (!z || !itemID) return;
+    try {
+      const pane = z.getActiveZoteroPane();
+      if (pane && typeof pane.selectItem === "function") pane.selectItem(itemID);
+    } catch (_) {}
+  }
+
+  function loadSampleAuditDemo() {
+    const core = window.LibrarySentinelCore;
+    if (!core || typeof core.buildSampleHygieneAudit !== "function") return;
+    const bundle = core.buildSampleHygieneAudit();
+    const rep = Object.assign({}, bundle.report, {
+      tagCollisions: bundle.tagCollisions || [],
+      attachmentRenames: bundle.filenameIssues || [],
+    });
+    if (rep.summary) {
+      rep.summary = Object.assign({}, rep.summary, {
+        tagCollisionCount: (bundle.tagCollisions || []).length,
+        attachmentRenameCount: (bundle.filenameIssues || []).length,
+      });
+    }
+    state.demoMode = true;
+    state.scopeLabel = "Sample Hygiene Demo (Read-Only)";
+    state.itemIdByKey = new Map();
+    state.fixedIds = new Set();
+    state.upgrades = new Map();
+    state.report = rep;
+    state.statusMsg = "Loaded read-only 6-item Sample Hygiene Audit (zero Zotero library edits).";
+    render();
+  }
+
+  async function runScan() {
+    state.demoMode = false;
+    const z = getZotero();
+    if (!z || !z.LibrarySentinel) return;
+    let scope = undefined;
+    if (state.collectionID && z.Collections && typeof z.Collections.get === "function") {
+      scope = z.Collections.get(state.collectionID) || undefined;
+    }
+    state.statusMsg = "Scanning " + (state.scopeLabel || "My Library") + " offline…";
+    render();
+    const map = new Map();
+    try {
+      const all = scope && typeof scope.getChildItems === "function"
+        ? (scope.getChildItems() || [])
+        : await z.Items.getAll(z.Libraries.userLibraryID, true, false);
+      for (let i = 0; i < all.length; i++) {
+        const it = all[i];
+        if (it && it.key && it.id) map.set(String(it.key), it.id);
+      }
+    } catch (_) {}
+    state.itemIdByKey = map;
+    state.report = await z.LibrarySentinel.auditLibrary(scope);
+    state.statusMsg = "";
+    render();
+  }
+
+  async function applySingleApaFix(it) {
+    const z = getZotero();
+    const itemID = getItemId(it);
+    if (!z || !z.LibrarySentinel || !itemID) return;
+    const item = z.Items.get(itemID);
+    if (!item) return;
+    const res = await z.LibrarySentinel.applyApa7TitleToItem(item);
+    if (res && res.changed) {
+      state.fixedIds.add(it.id);
+      state.statusMsg = "Updated title for " + (it.citekey || it.key);
+      render();
+    }
+  }
+
+  async function applyVisibleApaFixes() {
+    const z = getZotero();
+    if (!z || !z.LibrarySentinel || !state.report) return;
+    const pending = state.report.apaIssues.slice(0, 60).filter((it) => !state.fixedIds.has(it.id) && getItemId(it));
+    if (!pending.length) return;
+    const ok = typeof window.confirm === "function"
+      ? window.confirm("Apply APA 7 sentence case to " + pending.length + " visible title(s)?")
+      : true;
+    if (!ok) return;
+    let count = 0;
+    for (const it of pending) {
+      const item = z.Items.get(getItemId(it));
+      if (!item) continue;
+      const res = await z.LibrarySentinel.applyApa7TitleToItem(item);
+      if (res && res.changed) {
+        state.fixedIds.add(it.id);
+        count += 1;
+      }
+    }
+    state.statusMsg = "Updated " + count + " title(s) to APA 7 sentence case.";
+    render();
+  }
+
+  async function checkPreprintItem(pp) {
+    const z = getZotero();
+    const itemID = getItemId(pp);
+    if (!z || !z.LibrarySentinel || !itemID) return;
+    const item = z.Items.get(itemID);
+    if (!item) return;
+    state.statusMsg = "Checking Crossref for " + (pp.citekey || pp.key) + "…";
+    render();
+    try {
+      const res = await z.LibrarySentinel.checkPreprintUpgrade(item);
+      state.upgrades.set(pp.id, res);
+      state.statusMsg = res && res.candidate
+        ? "Found published match: " + res.candidate.publicationTitle
+        : "No published journal match found on Crossref yet.";
+    } catch (err) {
+      state.upgrades.set(pp.id, { error: "Crossref lookup failed: " + String((err && err.message) || err) });
+      state.statusMsg = "Lookup failed.";
+    }
+    render();
+  }
+
+  async function applyPreprintUpgrade(pp, plan) {
+    const z = getZotero();
+    const itemID = getItemId(pp);
+    if (!z || !z.LibrarySentinel || !itemID || !plan) return;
+    const item = z.Items.get(itemID);
+    if (!item) return;
+    await z.LibrarySentinel.applyPreprintUpgradeToItem(item, plan);
+    state.upgrades.set(pp.id, { applied: true });
+    state.statusMsg = "Upgraded " + (pp.citekey || pp.key) + " while preserving all notes, annotations, tags, and collections.";
+    render();
+  }
+
+  async function runFrontierLookup() {
+    const z = getZotero();
+    const core = window.LibrarySentinelCore;
+    if (!z || !core) return;
+    if (!state.frontierQuery.trim()) {
+      state.statusMsg = "Enter a topic or keyword query first.";
+      render();
+      return;
+    }
+    state.statusMsg = "Querying OpenAlex for recent works…";
+    render();
+    try {
+      const url = core.buildOpenAlexFrontierUrl(state.frontierQuery, {
+        days: 30,
+        perPage: 15,
+        mailto: z.LibrarySentinel.getPref("mailto", ""),
+      });
+      const xhr = await z.HTTP.request("GET", url, {
+        responseType: "json",
+        headers: { Accept: "application/json" },
+      });
+      const results = (xhr && xhr.response && Array.isArray(xhr.response.results)) ? xhr.response.results : [];
+      state.frontierMd = core.formatFrontierDigestMD(results, { query: state.frontierQuery });
+      state.statusMsg = "Fetched " + results.length + " recent OpenAlex work(s).";
+    } catch (err) {
+      state.statusMsg = "OpenAlex lookup failed: " + String((err && err.message) || err);
+    }
+    render();
+  }
+
+  async function saveFrontierNote() {
+    const z = getZotero();
+    if (!z || !state.frontierMd) return;
+    try {
+      const note = new z.Item("note");
+      note.libraryID = z.Libraries.userLibraryID;
+      const escaped = state.frontierMd.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      note.setNote("<h1>Living Literature Frontier Digest</h1><pre>" + escaped + "</pre>");
+      note.addTag("#living-frontier");
+      await note.saveTx();
+      state.statusMsg = "Saved Living Frontier Digest as a Zotero Standalone Note.";
+      render();
+    } catch (err) {
+      state.statusMsg = "Could not save note: " + String((err && err.message) || err);
+      render();
+    }
+  }
+
+  function renderSentinelLogoBentoSvg(theme) {
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b101b";
+    const stroke = isLight ? "#cbd5e1" : "#24324a";
+    const cell = isLight ? "#ffffff" : "#111827";
+    const muted = isLight ? "#64748b" : "#94a3b8";
+    const gid = "zls-bento-grad-" + (isLight ? "light" : "dark");
+    return [
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Library Sentinel Bento logo">',
+      '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14b8a6"/><stop offset="1" stop-color="#059669"/></linearGradient></defs>',
+      '<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="' + bg + '" stroke="' + stroke + '" stroke-width="1"/>',
+      '<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#' + gid + ')"/>',
+      '<path d="M19 13 L27.5 16.2 V22.5 C27.5 27.8 23.9 31.4 19 33 C14.1 31.4 10.5 27.8 10.5 22.5 V16.2 Z" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linejoin="round"/>',
+      '<path d="M15 22.8 L17.8 25.6 L23.2 19.8" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<path d="M33 15.5 C36.5 15.5 36.5 11.5 40 11.5 M33 23 L40 23 M33 30.5 C36.5 30.5 36.5 34.5 40 34.5" fill="none" stroke="#14b8a6" stroke-width="1.25" stroke-linecap="round" opacity="0.86"/>',
+      '<circle cx="36.2" cy="23" r="1.4" fill="#14b8a6"/>',
+      '<rect x="40" y="5" width="31" height="10.5" rx="3.5" fill="' + cell + '" stroke="#14b8a6" stroke-opacity="0.58"/>',
+      '<rect x="43.5" y="9" width="16.5" height="2.6" rx="1.3" fill="' + muted + '" opacity="0.72"/>',
+      '<circle cx="65.8" cy="10.25" r="2.2" fill="#34d399"/>',
+      '<rect x="40" y="17.75" width="31" height="10.5" rx="3.5" fill="' + cell + '" stroke="#fbbf24" stroke-opacity="0.58"/>',
+      '<rect x="43.5" y="21.75" width="14.5" height="2.6" rx="1.3" fill="#fbbf24" opacity="0.8"/>',
+      '<circle cx="65.8" cy="23" r="2.2" fill="#fbbf24"/>',
+      '<rect x="40" y="30.5" width="31" height="10.5" rx="3.5" fill="' + cell + '" stroke="#38bdf8" stroke-opacity="0.58"/>',
+      '<rect x="43.5" y="34.5" width="18" height="2.6" rx="1.3" fill="#38bdf8" opacity="0.75"/>',
+      '<circle cx="65.8" cy="35.75" r="2.2" fill="#14b8a6"/>',
+      "</svg>",
+    ].join("");
+  }
+
+  function mountSentinelLogoBento(doc, host, theme) {
+    if (typeof DOMParser === "function") {
+      try {
+        const parsed = new DOMParser().parseFromString(renderSentinelLogoBentoSvg(theme), "image/svg+xml");
+        const svgRoot = parsed && parsed.documentElement;
+        if (svgRoot && String(svgRoot.nodeName || "").toLowerCase() === "svg") {
+          host.appendChild(doc.importNode(svgRoot, true));
+          return;
+        }
+      } catch (_) {}
+    }
+    const logo = doc.createElementNS(XHTML_NS, "img");
+    logo.setAttribute("src", "chrome://library-sentinel/content/icons/logo-bento.svg");
+    logo.setAttribute("alt", "Library Sentinel");
+    host.appendChild(logo);
+  }
+
+  function render() {
+    const doc = document;
+    const root = doc.getElementById("zls-root");
+    if (!root) return;
+    root.setAttribute("data-theme", state.theme);
+    if (doc.documentElement) {
+      doc.documentElement.setAttribute("data-theme", state.theme);
+      doc.documentElement.style.background = state.theme === "light" ? "#f8fafc" : "#05070a";
+      doc.documentElement.style.colorScheme = state.theme;
+    }
+    root.textContent = "";
+
+    const header = el(doc, "div", "zls-header");
+    const brand = el(doc, "div", "zls-brand aa-uhead is-workspace");
+    brand.setAttribute("data-aa-tone", "sentinel");
+    const logoHost = el(doc, "span", "zls-logo aa-uhead-bento");
+    mountSentinelLogoBento(doc, logoHost, state.theme);
+    brand.appendChild(logoHost);
+
+    const titleEl = el(doc, "h2", "zls-title aa-zws-title aa-uhead-title", "Library Sentinel");
+    brand.appendChild(titleEl);
+    if (window.AporiaPipelineGuideZotero) {
+      if (typeof window.AporiaPipelineGuideZotero.recordZoteroWorkspaceNav === "function") {
+        const curTab = state.tab;
+        window.AporiaPipelineGuideZotero.recordZoteroWorkspaceNav(doc, `tab:${curTab}`, () => {
+          state.tab = curTab;
+          render();
+        });
+      }
+      if (typeof window.AporiaPipelineGuideZotero.bindF4DoctorShortcut === "function") {
+        window.AporiaPipelineGuideZotero.bindF4DoctorShortcut(doc, {
+          stageId: "l0",
+          sourcePluginId: "zotero-library-sentinel@asstrole",
+          sourcePluginName: "Library Sentinel (Zotero)",
+        });
+      }
+      window.AporiaPipelineGuideZotero.stackWorkspaceTitleAndStagePill(doc, titleEl, "l0-sentinel", {
+        tone: "sentinel",
+        selfTarget: "library-sentinel",
+        showWorkspaceRow: true,
+      });
+    }
+    header.appendChild(brand);
+
+    const right = el(doc, "div", "zls-row");
+    if (state.collectionID) {
+      const fullBtn = el(doc, "button", "zls-btn", "Full Library");
+      fullBtn.addEventListener("click", () => {
+        state.scopeLabel = "My Library";
+        state.collectionID = null;
+        runScan();
+      });
+      right.appendChild(fullBtn);
+    }
+    if (state.report && state.report.summary) {
+      right.appendChild(el(doc, "span", "zls-score", state.scopeLabel + " · " + state.report.summary.healthScore + "/100"));
+    }
+    const scanBtn = el(doc, "button", "zls-btn is-primary", "Scan Library");
+    scanBtn.addEventListener("click", runScan);
+    right.appendChild(scanBtn);
+
+    const demoBtn = el(doc, "button", "zls-btn" + (state.demoMode ? " is-active" : ""), state.demoMode ? "Exit Demo" : "Sample Audit");
+    demoBtn.setAttribute("title", state.demoMode ? "Return to live Zotero library scan" : "Load read-only 6-item Sample Hygiene Audit (zero Zotero edits)");
+    demoBtn.addEventListener("click", () => {
+      if (state.demoMode) {
+        state.demoMode = false;
+        state.scopeLabel = "My Library";
+        runScan();
+      } else {
+        loadSampleAuditDemo();
+      }
+    });
+    right.appendChild(demoBtn);
+
+    const themeBtn = el(doc, "button", "zls-btn", state.theme === "dark" ? "Light" : "Dark");
+    themeBtn.addEventListener("click", () => {
+      state.theme = state.theme === "dark" ? "light" : "dark";
+      render();
+    });
+    right.appendChild(themeBtn);
+
+    const openSentinelStudioGuide = () => {
+      if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
+        AporiaPipelineGuideZotero.openStudioGuideDialog(doc, "library-sentinel", {
+          actions: [
+            {
+              label: "🧪 Load Sample Audit",
+              accent: true,
+              closeOnClick: true,
+              onClick: () => loadSampleAuditDemo(),
+            },
+            {
+              label: "↻ Scan Library",
+              closeOnClick: true,
+              onClick: () => runScan(),
+            },
+          ],
+        });
+        return;
+      }
+      state.showGuide = !state.showGuide;
+      render();
+    };
+    const guideBtn = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero.createGuideIconButton)
+      ? AporiaPipelineGuideZotero.createGuideIconButton(doc, {
+          active: Boolean(state.showGuide),
+          title: "Open Library Sentinel — 5-Tab Hygiene, Frontier & Citation Chaser Visual Guide",
+          onClick: openSentinelStudioGuide,
+        })
+      : el(doc, "button", `aa-guide-icon-btn${state.showGuide ? " is-active" : ""}`, "?");
+    if (typeof AporiaPipelineGuideZotero === "undefined" || !AporiaPipelineGuideZotero.createGuideIconButton) {
+      guideBtn.setAttribute("title", "Open Library Sentinel — 5-Tab Visual Guide");
+      guideBtn.addEventListener("click", openSentinelStudioGuide);
+    }
+    if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.createBetaBadge === "function") {
+      right.appendChild(AporiaPipelineGuideZotero.createBetaBadge(doc, {
+        stageId: "l0",
+        sourcePluginId: "zotero-library-sentinel@asstrole",
+        sourcePluginName: "Library Sentinel (Zotero)",
+      }));
+    }
+    if (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero.createDoctorIconButton) {
+      right.appendChild(AporiaPipelineGuideZotero.createDoctorIconButton(doc, {
+        stageId: "l0",
+        sourcePluginId: "zotero-library-sentinel@asstrole",
+        sourcePluginName: "Library Sentinel (Zotero)",
+      }));
+    }
+    right.appendChild(guideBtn);
+    const openSentCc = () => {
+      try {
+        const z = getZotero();
+        const cc = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.openCommandCenterWindow;
+        if (typeof cc === "function") {
+          cc({ parentWin: window, tab: "objectives" });
+        } else {
+          state.statusMsg = "Aporia Atelier — install Taxonomy Triage to open Command Center.";
+          render();
+        }
+      } catch (_) {}
+    };
+    const aaPair = el(doc, "span", "zls-aa-brand-pair");
+    const aaSeal = el(doc, "button", "zls-aa-corner-seal");
+    aaSeal.setAttribute("type", "button");
+    aaSeal.setAttribute("title", "Aporia Atelier — Open Command Center");
+    const aaSealImg = doc.createElementNS(XHTML_NS, "img");
+    aaSealImg.setAttribute("src", "chrome://library-sentinel/content/icons/aporia-atelier.svg");
+    aaSealImg.setAttribute("width", "22");
+    aaSealImg.setAttribute("height", "22");
+    aaSealImg.setAttribute("alt", "");
+    aaSeal.appendChild(aaSealImg);
+    aaSeal.addEventListener("click", openSentCc);
+    aaPair.appendChild(aaSeal);
+    right.appendChild(aaPair);
+    header.appendChild(right);
+    root.appendChild(header);
+
+    if (state.statusMsg) {
+      root.appendChild(el(doc, "div", "zls-sub", state.statusMsg));
+    }
+
+    if (state.showGuide) {
+      const guideBox = el(doc, "div", "zls-card");
+      guideBox.appendChild(el(doc, "strong", "", "Library Sentinel — 60-Second Hygiene & Citation Chaser Guide"));
+      guideBox.appendChild(el(doc, "div", "zls-sub", "1. Offline Hygiene (APA 7 · Missing PDFs · Duplicates): Runs 100% locally. Preview before/after APA 7 sentence-case fixes (preserving acronyms, proper nouns, and colons) before applying."));
+      guideBox.appendChild(el(doc, "div", "zls-sub", "2. Preprint Upgrades & Living Frontier: Opt-in DOI/title lookup on Crossref & OpenAlex to upgrade arXiv/bioRxiv/PsyArXiv/SSRN preprints non-destructively or generate a Markdown frontier checklist."));
+      guideBox.appendChild(el(doc, "div", "zls-sub", "3. In-Reader Citation Chaser: Paste bibliography lines in the Citation Chaser tab — or select any reference string (12+ chars) inside Zotero's PDF Reader and right-click → Chase Cited Reference — to resolve DOIs, attach Open-Access PDFs, and link bidirectional dc:relation."));
+      guideBox.appendChild(el(doc, "div", "zls-sub", "4. Tag Case-Collisions & PDF Filenames: Preview case-variant tag collisions (e.g. #llm vs #LLM) and opaque publisher PDF filenames before applying 1-click merges or standardized {{authorYear}} - {{title}}.pdf renames."));
+      root.appendChild(guideBox);
+    }
+
+    const s = (state.report && state.report.summary) || { apaCount: 0, preprintCount: 0, missingPdfCount: 0, duplicateGroupCount: 0, tagCollisionCount: 0, attachmentRenameCount: 0 };
+    const tabs = el(doc, "div", "zls-tabs");
+    const tabDefs = [
+      ["apa", "APA 7 Titles (" + s.apaCount + ")"],
+      ["preprints", "Preprints (" + s.preprintCount + ")"],
+      ["missing-pdf", "Missing PDFs (" + s.missingPdfCount + ")"],
+      ["duplicates", "Duplicates (" + s.duplicateGroupCount + ")"],
+      ["tags", "Tag Collisions (" + (s.tagCollisionCount || 0) + ")"],
+      ["filenames", "PDF Filenames (" + (s.attachmentRenameCount || 0) + ")"],
+      ["frontier", "Living Frontier"],
+      ["chaser", "Citation Chaser"],
+    ];
+    for (let i = 0; i < tabDefs.length; i++) {
+      const id = tabDefs[i][0];
+      const tb = el(doc, "button", "zls-btn" + (state.tab === id ? " is-active" : ""), tabDefs[i][1]);
+      tb.addEventListener("click", () => { state.tab = id; render(); });
+      tabs.appendChild(tb);
+    }
+    root.appendChild(tabs);
+
+    const list = el(doc, "div", "zls-list");
+    if (state.tab === "chaser") {
+      const card = el(doc, "div", "zls-card");
+      card.appendChild(el(doc, "div", "zls-sub", "Offline parser active — Crossref, OpenAlex, and Unpaywall are queried only when you click Search."));
+      if (state.chaserCitingTitle) {
+        card.appendChild(el(doc, "div", "zls-diff-new", "Citing paper: " + state.chaserCitingTitle + (state.chaserCitingItemKey ? " (" + state.chaserCitingItemKey + ")" : "")));
+      }
+      const ta = el(doc, "textarea", "zls-input zls-textarea");
+      ta.setAttribute("rows", "4");
+      ta.setAttribute("placeholder", "Paste a bibliography line, DOI, arXiv ID, or selected PDF reference…");
+      ta.value = state.chaserText;
+      ta.addEventListener("input", () => {
+        state.chaserText = ta.value;
+        updateChaserParsed();
+        const chipHost = doc.getElementById("zls-chaser-chips");
+        if (chipHost) {
+          chipHost.textContent = "";
+          appendChaserChips(doc, chipHost, state.chaserParsed);
+        }
+      });
+      card.appendChild(ta);
+
+      const chips = el(doc, "div", "zls-row");
+      chips.setAttribute("id", "zls-chaser-chips");
+      appendChaserChips(doc, chips, state.chaserParsed);
+      card.appendChild(chips);
+
+      const actRow = el(doc, "div", "zls-row");
+      const searchBtn = el(doc, "button", "zls-btn is-primary", state.chaserSearching ? "Searching…" : "Search Crossref & OpenAlex");
+      searchBtn.disabled = state.chaserSearching;
+      searchBtn.addEventListener("click", runCitationChaserSearch);
+      actRow.appendChild(searchBtn);
+      if (state.chaserText) {
+        const clrBtn = el(doc, "button", "zls-btn", "Clear");
+        clrBtn.addEventListener("click", () => {
+          state.chaserText = "";
+          state.chaserParsed = null;
+          state.chaserCandidates = [];
+          state.chaserError = "";
+          state.chaserImportResult = null;
+          render();
+        });
+        actRow.appendChild(clrBtn);
+      }
+      card.appendChild(actRow);
+      if (state.chaserError) {
+        card.appendChild(el(doc, "div", "zls-diff-old", state.chaserError));
+      }
+      list.appendChild(card);
+
+      if (state.chaserCandidates.length) {
+        if (state.chaserCandidates.length > 1) {
+          const pickRow = el(doc, "div", "zls-row");
+          state.chaserCandidates.forEach((cand, idx) => {
+            const pBtn = el(doc, "button", "zls-btn" + (state.chaserSelectedIdx === idx ? " is-active" : ""), cand.source.toUpperCase() + (cand.year ? " · " + cand.year : ""));
+            pBtn.addEventListener("click", () => { state.chaserSelectedIdx = idx; render(); });
+            pickRow.appendChild(pBtn);
+          });
+          list.appendChild(pickRow);
+        }
+        const cand = state.chaserCandidates[state.chaserSelectedIdx] || state.chaserCandidates[0];
+        const cCard = el(doc, "div", "zls-card");
+        const metaRow = el(doc, "div", "zls-row");
+        metaRow.appendChild(el(doc, "span", "zls-chip", cand.source.toUpperCase()));
+        metaRow.appendChild(el(doc, "span", "zls-chip " + (cand.oaPdfUrl ? "is-oa" : "is-meta"), cand.oaPdfUrl ? "Open-Access PDF Ready" + (cand.oaSource ? " (" + cand.oaSource + ")" : "") : "Metadata Only"));
+        cCard.appendChild(metaRow);
+        cCard.appendChild(el(doc, "div", "zls-title", cand.title || "(Untitled work)"));
+        const byline = [
+          formatCandidateCreators(cand.creators),
+          cand.year,
+          cand.publicationTitle,
+          [cand.volume, cand.issue ? "(" + cand.issue + ")" : "", cand.pages ? ": " + cand.pages : ""].join(""),
+        ].filter(Boolean).join(" · ");
+        if (byline) cCard.appendChild(el(doc, "div", "zls-sub", byline));
+        if (cand.doi) cCard.appendChild(el(doc, "div", "zls-sub", "DOI: " + cand.doi));
+
+        const optRow = el(doc, "div", "zls-row");
+        const pdfLbl = el(doc, "label", "zls-check-lbl");
+        const pdfCb = el(doc, "input");
+        pdfCb.setAttribute("type", "checkbox");
+        pdfCb.checked = Boolean(state.chaserAttachOaPdf && cand.oaPdfUrl);
+        pdfCb.disabled = !cand.oaPdfUrl;
+        pdfCb.addEventListener("change", () => { state.chaserAttachOaPdf = pdfCb.checked; });
+        pdfLbl.appendChild(pdfCb);
+        pdfLbl.appendChild(doc.createTextNode(" Attach Open-Access PDF"));
+        optRow.appendChild(pdfLbl);
+
+        const relLbl = el(doc, "label", "zls-check-lbl");
+        const relCb = el(doc, "input");
+        relCb.setAttribute("type", "checkbox");
+        relCb.checked = Boolean(state.chaserLinkDcRelation && state.chaserCitingItemID);
+        relCb.disabled = !state.chaserCitingItemID;
+        relCb.addEventListener("change", () => { state.chaserLinkDcRelation = relCb.checked; });
+        relLbl.appendChild(relCb);
+        relLbl.appendChild(doc.createTextNode(" Link dc:relation to citing paper"));
+        optRow.appendChild(relLbl);
+        cCard.appendChild(optRow);
+
+        const impRow = el(doc, "div", "zls-row");
+        const impBtn = el(doc, "button", "zls-btn is-primary", "Import into Zotero");
+        impBtn.addEventListener("click", runCitationChaserImport);
+        impRow.appendChild(impBtn);
+        if (state.chaserImportResult && state.chaserImportResult.itemID) {
+          const selBtn = el(doc, "button", "zls-btn", "Select Imported Item");
+          selBtn.addEventListener("click", () => selectInZotero(state.chaserImportResult.itemID));
+          impRow.appendChild(selBtn);
+        }
+        cCard.appendChild(impRow);
+        list.appendChild(cCard);
+      }
+
+      root.appendChild(list);
+      return;
+    }
+
+    if (state.tab === "frontier") {
+      const card = el(doc, "div", "zls-card");
+      card.appendChild(el(doc, "div", "zls-sub", "Opt-in OpenAlex recent-works query (nothing runs automatically)."));
+      const row = el(doc, "div", "zls-row");
+      const inp = el(doc, "input", "zls-input");
+      inp.setAttribute("placeholder", "e.g., NFT authenticity OR digital provenance");
+      inp.value = state.frontierQuery;
+      inp.addEventListener("input", () => { state.frontierQuery = inp.value; });
+      inp.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          runFrontierLookup();
+        }
+      });
+      const go = el(doc, "button", "zls-btn is-primary", "Fetch Digest (OpenAlex)");
+      go.addEventListener("click", runFrontierLookup);
+      row.appendChild(inp);
+      row.appendChild(go);
+      card.appendChild(row);
+      if (state.frontierMd) {
+        const acts = el(doc, "div", "zls-row");
+        const cpBtn = el(doc, "button", "zls-btn", "Copy Markdown");
+        cpBtn.addEventListener("click", () => {
+          try { navigator.clipboard.writeText(state.frontierMd); } catch (_) {}
+          state.statusMsg = "Copied Frontier Digest Markdown.";
+          render();
+        });
+        const saveBtn = el(doc, "button", "zls-btn is-primary", "Save as Zotero Note");
+        saveBtn.addEventListener("click", saveFrontierNote);
+        acts.appendChild(cpBtn);
+        acts.appendChild(saveBtn);
+        card.appendChild(acts);
+        card.appendChild(el(doc, "pre", "zls-card", state.frontierMd));
+      }
+      list.appendChild(card);
+      root.appendChild(list);
+      return;
+    }
+
+    if (!state.report) {
+      list.appendChild(el(doc, "div", "zls-card", "Click Scan Library to run an offline hygiene audit."));
+      root.appendChild(list);
+      return;
+    }
+
+    if (state.tab === "apa") {
+      const totalApa = state.report.apaIssues.length;
+      const arr = state.report.apaIssues.slice(0, 60);
+      if (!arr.length) {
+        list.appendChild(el(doc, "div", "zls-card", "All scholarly titles follow APA 7 sentence case."));
+      } else {
+        if (totalApa > arr.length) {
+          list.appendChild(el(doc, "div", "zls-sub", "Showing first " + arr.length + " of " + totalApa + " title issues."));
+        }
+        const bar = el(doc, "div", "zls-row");
+        const batchBtn = el(doc, "button", "zls-btn is-primary", "Apply Visible Fixes (" + arr.filter((x) => !state.fixedIds.has(x.id)).length + ")");
+        batchBtn.addEventListener("click", applyVisibleApaFixes);
+        bar.appendChild(batchBtn);
+        list.appendChild(bar);
+        for (const it of arr) {
+          const isFixed = state.fixedIds.has(it.id);
+          const c = el(doc, "div", "zls-card");
+          c.appendChild(el(doc, "div", "zls-sub", (it.citekey || it.key) + " · " + it.titleIssues.join(", ") + (isFixed ? " · Applied" : "")));
+          c.appendChild(el(doc, "div", "zls-diff-old", it.title));
+          c.appendChild(el(doc, "div", "zls-diff-new", it.proposedTitle));
+          const acts = el(doc, "div", "zls-row");
+          const fixBtn = el(doc, "button", "zls-btn is-primary", isFixed ? "Applied" : "Apply Fix");
+          fixBtn.disabled = isFixed || !getItemId(it);
+          fixBtn.addEventListener("click", () => applySingleApaFix(it));
+          const selBtn = el(doc, "button", "zls-btn", "Select in Zotero");
+          selBtn.disabled = !getItemId(it);
+          selBtn.addEventListener("click", () => selectInZotero(it));
+          acts.appendChild(fixBtn);
+          acts.appendChild(selBtn);
+          c.appendChild(acts);
+          list.appendChild(c);
+        }
+      }
+    } else if (state.tab === "preprints") {
+      list.appendChild(el(doc, "div", "zls-sub", "Offline scan — Crossref is queried only when you click Check Upgrade."));
+      const totalPp = state.report.preprints.length;
+      const arr = state.report.preprints.slice(0, 60);
+      if (totalPp > arr.length) list.appendChild(el(doc, "div", "zls-sub", "Showing first " + arr.length + " of " + totalPp + " preprints."));
+      if (!arr.length) list.appendChild(el(doc, "div", "zls-card", "No preprints detected."));
+      for (const pp of arr) {
+        const c = el(doc, "div", "zls-card");
+        c.appendChild(el(doc, "div", "zls-sub", pp.server + (pp.preprintId ? " · " + pp.preprintId : "")));
+        c.appendChild(el(doc, "div", "", pp.title));
+        const upg = state.upgrades.get(pp.id);
+        if (upg && upg.applied) {
+          c.appendChild(el(doc, "div", "zls-diff-new", "Upgraded non-destructively (notes, annotations, tags & collections preserved)."));
+        } else if (upg && upg.error) {
+          c.appendChild(el(doc, "div", "zls-sub", upg.error));
+        } else if (upg && upg.candidate) {
+          c.appendChild(el(doc, "div", "zls-diff-new", "Match: " + upg.candidate.publicationTitle + (upg.candidate.year ? " (" + upg.candidate.year + ")" : "") + (upg.candidate.doi ? " · " + upg.candidate.doi : "")));
+          if (upg.plan && upg.plan.summary) c.appendChild(el(doc, "div", "zls-sub", upg.plan.summary));
+        } else if (upg && !upg.candidate) {
+          c.appendChild(el(doc, "div", "zls-sub", "No published journal match found on Crossref yet."));
+        }
+        const acts = el(doc, "div", "zls-row");
+        const chkBtn = el(doc, "button", "zls-btn", "Check Upgrade (Crossref)");
+        chkBtn.disabled = !getItemId(pp);
+        chkBtn.addEventListener("click", () => checkPreprintItem(pp));
+        acts.appendChild(chkBtn);
+        if (upg && upg.plan && !upg.applied) {
+          const apBtn = el(doc, "button", "zls-btn is-primary", "Apply Upgrade (Keep Notes & Annotations)");
+          apBtn.addEventListener("click", () => applyPreprintUpgrade(pp, upg.plan));
+          acts.appendChild(apBtn);
+        }
+        const selBtn = el(doc, "button", "zls-btn", "Select in Zotero");
+        selBtn.disabled = !getItemId(pp);
+        selBtn.addEventListener("click", () => selectInZotero(pp));
+        acts.appendChild(selBtn);
+        c.appendChild(acts);
+        list.appendChild(c);
+      }
+    } else if (state.tab === "missing-pdf") {
+      const totalMiss = state.report.missingPdfs.length;
+      const arr = state.report.missingPdfs.slice(0, 60);
+      if (totalMiss > arr.length) list.appendChild(el(doc, "div", "zls-sub", "Showing first " + arr.length + " of " + totalMiss + " items missing PDFs."));
+      if (!arr.length) list.appendChild(el(doc, "div", "zls-card", "All scholarly items have PDFs."));
+      for (const it of arr) {
+        const c = el(doc, "div", "zls-card");
+        c.appendChild(el(doc, "div", "zls-sub", [it.creators, it.year, it.itemType].filter(Boolean).join(" · ")));
+        c.appendChild(el(doc, "div", "", it.title));
+        const acts = el(doc, "div", "zls-row");
+        const selBtn = el(doc, "button", "zls-btn", "Select in Zotero");
+        selBtn.disabled = !getItemId(it);
+        selBtn.addEventListener("click", () => selectInZotero(it));
+        acts.appendChild(selBtn);
+        c.appendChild(acts);
+        list.appendChild(c);
+      }
+    } else if (state.tab === "duplicates") {
+      const groups = [
+        ...state.report.duplicateDois.map((g) => ({ kind: "DOI", label: g.doi, items: g.items })),
+        ...state.report.duplicateTitleYears.map((g) => ({ kind: "Title+Year", label: g.title + " (" + g.year + ")", items: g.items })),
+      ];
+      if (!groups.length) list.appendChild(el(doc, "div", "zls-card", "No duplicates detected."));
+      for (const g of groups) {
+        const c = el(doc, "div", "zls-card");
+        c.appendChild(el(doc, "div", "zls-sub", g.kind + " ×" + g.items.length));
+        c.appendChild(el(doc, "div", "", g.label));
+        const acts = el(doc, "div", "zls-row");
+        for (const member of g.items) {
+          const selBtn = el(doc, "button", "zls-btn", "Select " + (member.citekey || member.key));
+          selBtn.disabled = !getItemId(member);
+          selBtn.addEventListener("click", () => selectInZotero(member));
+          acts.appendChild(selBtn);
+        }
+        c.appendChild(acts);
+        list.appendChild(c);
+      }
+    } else if (state.tab === "tags") {
+      const collisions = (state.report && state.report.tagCollisions) || [];
+      if (!collisions.length) {
+        list.appendChild(el(doc, "div", "zls-card", "No case-collision tag groups detected (e.g. #llm vs #LLM)."));
+      } else {
+        const batchBar = el(doc, "div", "zls-card");
+        const bRow = el(doc, "div", "zls-row");
+        bRow.appendChild(el(doc, "span", "zls-sub", collisions.length + " case-collision tag group(s) ready to unify."));
+        const mergeAllBtn = el(doc, "button", "zls-btn is-primary", "Merge All Canonical (" + collisions.length + ")");
+        mergeAllBtn.addEventListener("click", async () => {
+          const z = getZotero();
+          if (!z || !z.LibrarySentinel || typeof z.LibrarySentinel.mergeTagCollisionGroup !== "function") return;
+          let scope = undefined;
+          if (state.collectionID && z.Collections) scope = z.Collections.get(state.collectionID) || undefined;
+          let totalUpdated = 0;
+          for (const g of collisions) {
+            const res = await z.LibrarySentinel.mergeTagCollisionGroup(g.variants, g.canonicalTag, scope);
+            totalUpdated += (res && res.updatedItems) || 0;
+          }
+          state.statusMsg = "Batch-merged " + collisions.length + " tag group(s) across " + totalUpdated + " item update(s).";
+          await runScan();
+        });
+        bRow.appendChild(mergeAllBtn);
+        batchBar.appendChild(bRow);
+        list.appendChild(batchBar);
+      }
+      for (const grp of collisions) {
+        const c = el(doc, "div", "zls-card");
+        c.appendChild(el(doc, "div", "zls-sub", "Variants (" + grp.totalUses + " total uses across " + grp.itemKeys.length + " item(s))"));
+        c.appendChild(el(doc, "div", "zls-diff-old", grp.variants.map((v) => v.tag + " (" + v.count + ")").join("  ·  ")));
+        c.appendChild(el(doc, "div", "zls-diff-new", "Canonical target → " + grp.canonicalTag));
+        const acts = el(doc, "div", "zls-row");
+        for (const v of grp.variants) {
+          const mergeBtn = el(doc, "button", "zls-btn" + (v.tag === grp.canonicalTag ? " is-primary" : ""), "Merge all → " + v.tag);
+          mergeBtn.addEventListener("click", async () => {
+            const z = getZotero();
+            if (!z || !z.LibrarySentinel || typeof z.LibrarySentinel.mergeTagCollisionGroup !== "function") return;
+            let scope = undefined;
+            if (state.collectionID && z.Collections) scope = z.Collections.get(state.collectionID) || undefined;
+            const res = await z.LibrarySentinel.mergeTagCollisionGroup(grp.variants, v.tag, scope);
+            state.statusMsg = "Merged variants into " + v.tag + " across " + (res.updatedItems || 0) + " item(s).";
+            await runScan();
+          });
+          acts.appendChild(mergeBtn);
+        }
+        c.appendChild(acts);
+        list.appendChild(c);
+      }
+    } else if (state.tab === "filenames") {
+      const renames = (state.report && state.report.attachmentRenames) || [];
+      if (!renames.length) {
+        list.appendChild(el(doc, "div", "zls-card", "No opaque publisher/arXiv PDF filenames detected."));
+      } else {
+        const eligible = renames.filter((r) => r.id && !state.fixedIds.has("att:" + r.id));
+        const batchBar = el(doc, "div", "zls-card");
+        const bRow = el(doc, "div", "zls-row");
+        bRow.appendChild(el(doc, "span", "zls-sub", eligible.length + " PDF filename(s) queued for scholarly rename."));
+        const renAllBtn = el(doc, "button", "zls-btn is-primary", "Rename All Visible PDFs (" + eligible.length + ")");
+        renAllBtn.disabled = !eligible.length;
+        renAllBtn.addEventListener("click", async () => {
+          const z = getZotero();
+          if (!z || !z.LibrarySentinel || typeof z.LibrarySentinel.applyAttachmentFilename !== "function") return;
+          let renamedCount = 0;
+          for (const rn of eligible) {
+            const res = await z.LibrarySentinel.applyAttachmentFilename(rn.id, rn.proposedFilename);
+            if (res && res.renamed) {
+              state.fixedIds.add("att:" + rn.id);
+              renamedCount++;
+            }
+          }
+          state.statusMsg = "Batch-renamed " + renamedCount + " PDF attachment(s).";
+          await runScan();
+        });
+        bRow.appendChild(renAllBtn);
+        batchBar.appendChild(bRow);
+        list.appendChild(batchBar);
+      }
+      for (const rn of renames) {
+        const c = el(doc, "div", "zls-card");
+        c.appendChild(el(doc, "div", "zls-sub", [rn.creators, rn.year, rn.title].filter(Boolean).join(" · ")));
+        c.appendChild(el(doc, "div", "zls-diff-old", "Current: " + rn.currentFilename));
+        c.appendChild(el(doc, "div", "zls-diff-new", "Proposed: " + rn.proposedFilename));
+        const acts = el(doc, "div", "zls-row");
+        const applyBtn = el(doc, "button", "zls-btn is-primary", "Rename PDF");
+        applyBtn.disabled = !rn.id || state.fixedIds.has("att:" + rn.id);
+        applyBtn.addEventListener("click", async () => {
+          const z = getZotero();
+          if (!z || !z.LibrarySentinel || typeof z.LibrarySentinel.applyAttachmentFilename !== "function") return;
+          const res = await z.LibrarySentinel.applyAttachmentFilename(rn.id, rn.proposedFilename);
+          if (res && res.renamed) {
+            state.fixedIds.add("att:" + rn.id);
+            state.statusMsg = "Renamed PDF → " + rn.proposedFilename;
+            await runScan();
+          }
+        });
+        acts.appendChild(applyBtn);
+        c.appendChild(acts);
+        list.appendChild(c);
+      }
+    }
+
+    root.appendChild(list);
+  }
+
+  function appendChaserChips(doc, host, parsed) {
+    if (!parsed || !parsed.cleaned) {
+      host.appendChild(el(doc, "span", "zls-sub", "No reference parsed yet."));
+      return;
+    }
+    const items = [];
+    if (parsed.doi) items.push("DOI: " + parsed.doi);
+    if (parsed.arxivId) items.push("arXiv: " + parsed.arxivId);
+    if (parsed.pmid) items.push("PMID: " + parsed.pmid);
+    if (parsed.isbn) items.push("ISBN: " + parsed.isbn);
+    if (parsed.year) items.push("Year: " + parsed.year);
+    if (parsed.firstAuthor) items.push("Author: " + parsed.firstAuthor);
+    if (!items.length) items.push("Bibliographic text query ready");
+    for (let i = 0; i < items.length; i++) {
+      host.appendChild(el(doc, "span", "zls-chip", items[i]));
+    }
+  }
+
+  function applyArgsInternal(args) {
+    const a = args && typeof args === "object" ? args : {};
+    if (a.theme === "light" || a.theme === "dark") state.theme = a.theme;
+    else if (!state._userToggledTheme) state.theme = detectInitialSentinelTheme();
+    if (a.scopeLabel !== undefined) state.scopeLabel = a.scopeLabel || "My Library";
+    if (a.collectionID !== undefined) state.collectionID = a.collectionID || null;
+    if (a.tab) state.tab = a.tab;
+    if (a.chaserText !== undefined) {
+      state.chaserText = String(a.chaserText || "");
+      state.chaserCandidates = [];
+      state.chaserImportResult = null;
+      state.chaserError = "";
+      updateChaserParsed();
+    }
+    if (a.citingItemID !== undefined) state.chaserCitingItemID = a.citingItemID || null;
+    if (a.citingItemKey !== undefined) state.chaserCitingItemKey = String(a.citingItemKey || "");
+    if (a.citingTitle !== undefined) state.chaserCitingTitle = String(a.citingTitle || "");
+    if (a.showGuide) {
+      if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
+        state.showGuide = false;
+        queueMicrotask(() => {
+          AporiaPipelineGuideZotero.openStudioGuideDialog(document, "library-sentinel", {
+            actions: [
+              {
+                label: "🧪 Load Sample Audit",
+                accent: true,
+                closeOnClick: true,
+                onClick: () => loadSampleAuditDemo(),
+              },
+              {
+                label: "↻ Scan Library",
+                closeOnClick: true,
+                onClick: () => runScan(),
+              },
+            ],
+          });
+        });
+      } else {
+        state.showGuide = true;
+      }
+    }
+  }
+
+  function maybeOpenDoctor(args) {
+    const a = args && typeof args === "object" ? args : {};
+    if (a.openDoctor && typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openSuiteDoctorDialog === "function") {
+      AporiaPipelineGuideZotero.openSuiteDoctorDialog(document, {
+        stageId: a.stageId || "l0",
+        sourcePluginId: a.sourcePluginId || "zotero-library-sentinel@asstrole",
+        sourcePluginName: a.sourcePluginName || "Library Sentinel (Zotero)",
+        activeTab: state.tab,
+      });
+    }
+  }
+
+  window.LibrarySentinelUI = {
+    init() {
+      const args = window.arguments && window.arguments[0] ? window.arguments[0] : {};
+      applyArgsInternal(args);
+      render();
+      maybeOpenDoctor(args);
+      if (state.tab !== "chaser") {
+        runScan();
+      }
+    },
+    applyArgs(args) {
+      applyArgsInternal(args);
+      render();
+      maybeOpenDoctor(args);
+      if (state.tab !== "chaser") {
+        runScan();
+      }
+    },
+    applyScope(scopeLabel, collectionID) {
+      applyArgsInternal({ scopeLabel: scopeLabel || "My Library", collectionID: collectionID || null, tab: state.tab === "chaser" ? "apa" : state.tab });
+      render();
+      runScan();
+    },
+  };
+})();

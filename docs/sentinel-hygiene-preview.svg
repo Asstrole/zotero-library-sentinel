@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 290" width="920" height="290" role="img" aria-label="Library Sentinel APA 7 Hygiene Linter, Preprint Upgrade Assistant, and In-Reader Citation Chaser">
+  <defs>
+    <linearGradient id="zls-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050a10"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect width="920" height="290" rx="14" fill="url(#zls-bg)" stroke="#24324a" stroke-width="1.5"/>
+
+  <rect x="20" y="16" width="880" height="44" rx="9" fill="#0b1320" stroke="#1e293b"/>
+  <circle cx="42" cy="38" r="8" fill="#14b8a6"/>
+  <text x="58" y="34" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700">Library Sentinel for Zotero 7–10 (v1.3.0) — APA 7 Hygiene, Tag Collisions, PDF Linter &amp; Citation Chaser</text>
+  <text x="58" y="50" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="11">100% offline APA 7 sentence-case &amp; duplicate audits · Opt-in Crossref / OpenAlex preprint upgrades &amp; OA PDF import</text>
+  <rect x="766" y="26" width="120" height="24" rx="12" fill="#1e1b4b" stroke="#7c3aed"/>
+  <text x="826" y="42" text-anchor="middle" fill="#c4b5fd" font-family="system-ui, -apple-system, sans-serif" font-size="10" font-weight="700">APORIA ATELIER</text>
+
+  <rect x="20" y="74" width="276" height="196" rx="11" fill="#0b1320" stroke="#14b8a6" stroke-opacity="0.6"/>
+  <text x="36" y="98" fill="#5eead4" font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.8">1 · 100% OFFLINE HYGIENE</text>
+  <text x="36" y="118" fill="#f1f5f9" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700">APA 7, PDFs &amp; Duplicates</text>
+  <rect x="36" y="132" width="244" height="44" rx="7" fill="#111827" stroke="#334155"/>
+  <text x="46" y="149" fill="#fca5a5" font-family="monospace" font-size="10">- Neural Networks In Clinical MRI</text>
+  <text x="46" y="165" fill="#6ee7b7" font-family="monospace" font-size="10">+ Neural networks in clinical MRI</text>
+  <text x="36" y="198" fill="#cbd5e1" font-family="system-ui, -apple-system, sans-serif" font-size="10.5">Tag Collisions (#llm vs #LLM -&gt; canonical)</text>
+  <text x="36" y="216" fill="#cbd5e1" font-family="system-ui, -apple-system, sans-serif" font-size="10.5">PDF Filenames (2405.01234 -&gt; AuthorYear)</text>
+  <text x="36" y="234" fill="#cbd5e1" font-family="system-ui, -apple-system, sans-serif" font-size="10.5">Missing PDFs &amp; Duplicate DOI/title sets</text>
+  <text x="36" y="254" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="10">Item Pane score (0–100) + Hygiene column</text>
+
+  <path d="M 302 172 L 318 172" stroke="#14b8a6" stroke-width="2" stroke-linecap="round"/>
+  <polygon points="318,167 326,172 318,177" fill="#14b8a6"/>
+
+  <rect x="332" y="74" width="256" height="196" rx="11" fill="#0b1320" stroke="#fbbf24" stroke-opacity="0.6"/>
+  <text x="348" y="98" fill="#fcd34d" font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.8">2 · PREPRINT UPGRADES</text>
+  <text x="348" y="118" fill="#f1f5f9" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700">arXiv / bioRxiv -&gt; Journal</text>
+  <rect x="348" y="132" width="224" height="58" rx="7" fill="#111827" stroke="#334155"/>
+  <text x="358" y="150" fill="#fde68a" font-family="monospace" font-size="10.5">arXiv · bioRxiv · PsyArXiv · SSRN</text>
+  <text x="358" y="167" fill="#cbd5e1" font-family="system-ui, -apple-system, sans-serif" font-size="10">Opt-in Crossref &amp; OpenAlex match</text>
+  <text x="358" y="181" fill="#6ee7b7" font-family="system-ui, -apple-system, sans-serif" font-size="10">Preserves original PDF &amp; annotations</text>
+  <text x="348" y="214" fill="#cbd5e1" font-family="system-ui, -apple-system, sans-serif" font-size="10.5">+ OpenAlex Living Literature Frontier</text>
+  <text x="348" y="252" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="10">Exports Markdown discovery checklists</text>
+
+  <path d="M 594 172 L 610 172" stroke="#14b8a6" stroke-width="2" stroke-linecap="round"/>
+  <polygon points="610,167 618,172 610,177" fill="#14b8a6"/>
+
+  <rect x="624" y="74" width="276" height="196" rx="11" fill="#0b1320" stroke="#38bdf8" stroke-opacity="0.6"/>
+  <text x="640" y="98" fill="#7dd3fc" font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.8">3 · IN-READER CITATION CHASER</text>
+  <text x="640" y="118" fill="#f1f5f9" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700">Right-Click Any PDF Reference</text>
+  <rect x="640" y="132" width="244" height="58" rx="7" fill="#0c4a6e" stroke="#38bdf8"/>
+  <text x="652" y="150" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700">Chase Cited Reference…</text>
+  <text x="652" y="167" fill="#bae6fd" font-family="system-ui, -apple-system, sans-serif" font-size="10">Local parser -&gt; DOI / Title lookup</text>
+  <text x="652" y="181" fill="#6ee7b7" font-family="system-ui, -apple-system, sans-serif" font-size="10">1-click Import + OA PDF + dc:relation</text>
+  <text x="640" y="214" fill="#cbd5e1" font-family="system-ui, -apple-system, sans-serif" font-size="10.5">Deduplicates against existing library</text>
+  <text x="640" y="252" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="10">Zotero 10 Reader menu crash-guarded</text>
+</svg>
