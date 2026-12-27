@@ -1400,9 +1400,13 @@
   }
 
   function ensureItemPaneStyle(doc) {
-    if (!doc || doc.getElementById("zls-pane-style")) return;
-    const style = doc.createElementNS(XHTML_NS, "style");
+    if (!doc) return;
+    const existing = doc.getElementById("zls-pane-style");
+    if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "2" : existing._aaRev === "2")) return;
+    const style = existing || doc.createElementNS(XHTML_NS, "style");
     style.id = "zls-pane-style";
+    style._aaRev = "2";
+    if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "2");
     style.textContent = [
       ".zotero-view-item-main { min-width:0; }",
       ".zotero-view-item { min-width:0; overflow-x:hidden; }",
@@ -1419,7 +1423,7 @@
       ".zls-pane-title-row { display:flex; align-items:center; justify-content:space-between; gap:4px; min-width:0; width:100%; }",
       ".zls-pane-title { font-family:'Roboto Condensed','Inter Tight','Noto Sans Condensed',system-ui,sans-serif; font-stretch:semi-condensed; font-size:10.4px; font-weight:800; letter-spacing:0.045em; text-transform:uppercase; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#047857; }",
       "@media (prefers-color-scheme: dark) { .zls-pane-title { color:#34d399; } }",
-      ".zls-pane-sub { font-size:10.2px; opacity:0.78; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+      ".zls-pane-sub { font-size:10.2px; opacity:0.78; line-height:1.35; padding-bottom:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
       ".zls-pane-right { display:inline-flex; align-items:center; gap:2px; flex:0 0 auto; }",
       ".zls-pane-icon-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; min-width:18px; padding:0; border-radius:5px; border:1px solid rgba(148,163,184,0.32); background:rgba(148,163,184,0.1); color:inherit; flex:0 0 18px; cursor:pointer; }",
       ".zls-pane-doc-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; min-width:18px; padding:0; border-radius:5px; border:1px solid rgba(16,185,129,0.48); background:rgba(16,185,129,0.14); color:#059669; flex:0 0 18px; cursor:pointer; }",
@@ -1489,7 +1493,7 @@
       ".zls-pane-btn:hover { background:rgba(16,185,129,0.22); border-color:rgba(16,185,129,0.68); }",
       ".zls-pane-muted { font-size:10.5px; opacity:0.78; line-height:1.35; overflow-wrap:anywhere; }",
     ].join("\n");
-    (doc.head || doc.documentElement).appendChild(style);
+    if (!existing) (doc.head || doc.documentElement).appendChild(style);
   }
 
   const _paneRenderSeq = new WeakMap();
@@ -1538,13 +1542,9 @@
             host.appendChild(mk("div", "zls-pane-muted", "Select a scholarly item to inspect APA 7 case, preprint status, PDF filenames, and metadata health."));
             return;
           }
-          const zColorPref = typeof Zotero !== "undefined" && Zotero.Prefs && typeof Zotero.Prefs.get === "function"
-            ? Zotero.Prefs.get("colorScheme")
-            : null;
-          const isDark = zColorPref === 1 || zColorPref === "1" || zColorPref === "light"
-            ? false
-            : zColorPref === 2 || zColorPref === "2" || zColorPref === "dark"
-            ? true
+          const pgZot = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || (typeof Zotero !== "undefined" && Zotero.AporiaPipelineGuideZotero) || null;
+          const isDark = pgZot && typeof pgZot.detectTheme === "function"
+            ? pgZot.detectTheme(targetDoc) === "dark"
             : Boolean(
                 targetDoc.documentElement?.getAttribute("data-color-scheme") === "dark" ||
                 win?.matchMedia?.("(prefers-color-scheme: dark)")?.matches
@@ -2051,6 +2051,27 @@
           wrap.appendChild(acts);
           host.appendChild(wrap);
         };
+        body._zlsRepaintPane = () => {
+          if (body && body.isConnected && _paneRenderSeq.get(body) === renderSeq) paintPane();
+        };
+        if (!body._zlsThemeWatchBound && targetDoc) {
+          body._zlsThemeWatchBound = true;
+          const onSentinelThemeChange = () => {
+            if (typeof body._zlsRepaintPane === "function") body._zlsRepaintPane();
+          };
+          const pgZotWatch = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || (typeof Zotero !== "undefined" && Zotero.AporiaPipelineGuideZotero) || null;
+          if (pgZotWatch && typeof pgZotWatch.bindZoteroThemeWatcher === "function") {
+            pgZotWatch.bindZoteroThemeWatcher(targetDoc, onSentinelThemeChange, body);
+          } else if (win && typeof win.matchMedia === "function") {
+            try {
+              const mq = win.matchMedia("(prefers-color-scheme: dark)");
+              if (mq && typeof mq.addEventListener === "function") {
+                mq.addEventListener("change", onSentinelThemeChange);
+                win.addEventListener("unload", () => { try { mq.removeEventListener("change", onSentinelThemeChange); } catch (_) {} }, { once: true });
+              }
+            } catch (_) {}
+          }
+        }
         paintPane();
       },
     });
