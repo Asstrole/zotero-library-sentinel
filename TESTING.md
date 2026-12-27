@@ -1,6 +1,6 @@
-# Testing & Software Status — Library Sentinel for Zotero 7–10
+# Testing & Software Status — Library Sentinel for Zotero 7–11
 
-This document describes what is tested automatically in **Library Sentinel for Zotero 7–10** (`v1.3.0`), how to run those checks locally, how deterministic logic is separated from optional AI integrations, and why the suite currently carries a **Public Beta** label.
+This document describes what is tested automatically in **Library Sentinel for Zotero 7–11** (`v1.3.0`), how to run those checks locally, how deterministic logic is separated from optional AI integrations, and why the suite currently carries a **Public Beta** label.
 
 ## Deterministic Core vs. Optional AI Boundary
 
@@ -9,7 +9,7 @@ This document describes what is tested automatically in **Library Sentinel for Z
 
 ## 1. Repository-Local Automated Tests (Runnable Offline)
 
-Anyone cloning this repository can run the full local test suite (`11` passing unit and regression assertions across `4` test files) with zero API keys or companion plugins installed:
+Anyone cloning this repository can run the full local test suite (`13` passing unit and regression assertions across `5` test files) with zero API keys or companion plugins installed:
 
 ```bash
 git clone https://github.com/Asstrole/zotero-library-sentinel.git
@@ -22,6 +22,7 @@ python3 build.py
 
 - `test/pipeline-guide-zotero.test.js`
 - `test/sentinel-core.test.js`
+- `test/standalone-local-bridge-and-calm-pane.test.js`
 - `test/wave-b-parity.test.js`
 - `test/wave2-hardening.test.js`
 
@@ -41,7 +42,7 @@ In addition to each repository's standalone CI workflow, tagged releases across 
 
 ## 3. Why This Release Is Labeled Public Beta (Known Scope Limits)
 
-Passing automated unit and integration suites confirms that defined contracts behave as specified on controlled fixtures; it does **not** replace diverse real-world usage. **Library Sentinel for Zotero 7–10** is labeled **Public Beta** because automated tests cannot exhaustively cover:
+Passing automated unit and integration suites confirms that defined contracts behave as specified on controlled fixtures; it does **not** replace diverse real-world usage. **Library Sentinel for Zotero 7–11** is labeled **Public Beta** because automated tests cannot exhaustively cover:
 
 - **Third-Party Ecosystem Combinations:** Interactions with every Obsidian community theme, custom CSS snippet, or third-party Zotero `7–10` add-on combination in the wild.
 - **Unusual Document Encodings:** Publisher-specific PDF text-layer quirks, complex multi-column margin headers/footers, non-standard Word/LibreOffice field nesting, or degraded OCR scans.
