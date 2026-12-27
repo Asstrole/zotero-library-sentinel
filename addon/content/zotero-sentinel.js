@@ -1743,7 +1743,7 @@
             {
               ok: Boolean(Zotero.TaxonomyTriage && Zotero.TaxonomyTriage.api && Zotero.TaxonomyTriage.api.openCommandCenterWindow),
               color: isDark ? "#38bdf8" : "#0284c7",
-              tip: "L2 · Taxonomy Triage — Open Aporia Atelier Command",
+              tip: "Aporia Atelier Command Center",
               path: "M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z",
               run: () => Zotero.TaxonomyTriage.api.openCommandCenterWindow({ parentWin: win, tab: "objectives" }),
             },
