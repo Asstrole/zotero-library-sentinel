@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build (and optionally install) the Library Sentinel Zotero 7–10 plugin.
+"""Build (and optionally install) the Library Sentinel Zotero 7–11 plugin.
 
 Usage:
   python3 build.py                         # validate + build zotero-library-sentinel.xpi

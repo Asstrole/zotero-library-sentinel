@@ -1,4 +1,4 @@
-/* Library Sentinel for Zotero 7–10 — bootstrap entry point */
+/* Library Sentinel for Zotero 7–11 — bootstrap entry point */
 /* eslint-disable no-unused-vars */
 var chromeHandle;
 

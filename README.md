@@ -11,7 +11,7 @@
 <img src="docs/layer-badge.svg" height="26" alt="L0 · HYGIENE">
 
 <p><strong>Layer 0 · Library Hygiene Suite Plugin for Aporia Atelier</strong><br>
-<sub>Zotero 7–10 · <code>v1.3.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/obsidian-taxonomy-zotero-sync">Obsidian Zotero Desk</a></sub></p>
+<sub>Zotero 7–11 · <code>v1.3.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/obsidian-taxonomy-zotero-sync">Obsidian Zotero Desk</a></sub></p>
 
 <p><sub><a href="https://github.com/Asstrole/obsidian-taxonomy-zotero-sync">L0 · Zotero Desk</a> · <strong>L0 · Sentinel</strong> · <a href="https://github.com/Asstrole/zotero-taxonomy-notetaker">L1 · Note-Taker</a> · <a href="https://github.com/Asstrole/obsidian-qualitative-studio">L1.5 · Qualitative</a> · <a href="https://github.com/Asstrole/zotero-taxonomy-triage">L2 · Triage</a> · <a href="https://github.com/Asstrole/zotero-taxonomy-constellation">L3 · Constellation</a> · <a href="https://github.com/Asstrole/obsidian-evidence-loom">L3.5 · Loom</a> · <a href="https://github.com/Asstrole/zotero-citation-provenance">L4 · Provenance</a> · <a href="https://github.com/Asstrole/zotero-atelier-organon">L5 · Organon</a> · <a href="https://github.com/Asstrole/obsidian-vault-fleet-sync">Fleet Sync</a> · <a href="https://github.com/Asstrole/aporia-atelier-mcp">MCP</a></sub></p>
 
@@ -32,7 +32,7 @@
 </table>
 <!-- AA_BETA_CALLOUTS_END -->
 
-Offline APA 7 sentence-case linter, duplicate & missing-PDF auditor, non-destructive preprint-to-published upgrade assistant (opt-in Crossref / OpenAlex), **in-reader Citation Chaser** with Open-Access PDF import, and OpenAlex Living Literature Frontier digest for Zotero 7–10 — sharing byte-identical `sentinel-core.js` (`cmp -s`) with **Zotero Desk** in Obsidian.
+Offline APA 7 sentence-case linter, duplicate & missing-PDF auditor, non-destructive preprint-to-published upgrade assistant (opt-in Crossref / OpenAlex), **in-reader Citation Chaser** with Open-Access PDF import, and OpenAlex Living Literature Frontier digest for Zotero 7–11 — sharing byte-identical `sentinel-core.js` (`cmp -s`) with **Zotero Desk** in Obsidian.
 
 ![Library Sentinel Hygiene Linter, Preprint Upgrader & Citation Chaser](docs/sentinel-hygiene-preview.svg)
 
@@ -51,7 +51,7 @@ Offline APA 7 sentence-case linter, duplicate & missing-PDF auditor, non-destruc
 ## Installation
 
 1. Download `zotero-library-sentinel.xpi` from the latest GitHub Release.
-2. In Zotero 7–10, open **Tools → Plugins**, click the gear icon (`⚙️`), and choose **Install Plugin From File…**.
+2. In Zotero 7–11, open **Tools → Plugins**, click the gear icon (`⚙️`), and choose **Install Plugin From File…**.
 3. Restart Zotero once if prompted.
 
 ## 60-Second Quick Start
@@ -86,13 +86,13 @@ All APA 7 linting, duplicate detection, reference parsing, and missing-PDF audit
 Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (used by GitHub's *Cite this repository* sidebar), and offline test scope plus Public Beta limitations are documented in [`TESTING.md`](TESTING.md).
 
 **APA 7th Edition (§10.10 Computer Software):**
-> Aporia Atelier. (2026). *Library Sentinel for Zotero 7–10* (Version 1.3.0) [Computer software]. https://github.com/Asstrole/zotero-library-sentinel
+> Aporia Atelier. (2026). *Library Sentinel for Zotero 7–11* (Version 1.3.0) [Computer software]. https://github.com/Asstrole/zotero-library-sentinel
 
 **BibTeX:**
 ```bibtex
 @software{aporia_atelier_zotero_library_sentinel_2026,
   author  = {{Aporia Atelier}},
-  title   = {Library Sentinel for Zotero 7--10},
+  title   = {Library Sentinel for Zotero 7--11},
   version = {1.3.0},
   year    = {2026},
   url     = {https://github.com/Asstrole/zotero-library-sentinel},
@@ -101,7 +101,7 @@ Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff
 ```
 
 **Sample Methods-Section Transparency Note (adapt as needed):**
-> Literature organization and quote-to-source verification were conducted locally using *Library Sentinel for Zotero 7–10* (Aporia Atelier, 2026). Direct quotations and page locators were verified deterministically against local source documents prior to manuscript compilation. *(If optional LLM features were used, specify the model/provider and note that model outputs were checked against deterministic text-layer matching and researcher review; if offline mode was used, note that zero external LLM or cloud requests were executed.)*
+> Literature organization and quote-to-source verification were conducted locally using *Library Sentinel for Zotero 7–11* (Aporia Atelier, 2026). Direct quotations and page locators were verified deterministically against local source documents prior to manuscript compilation. *(If optional LLM features were used, specify the model/provider and note that model outputs were checked against deterministic text-layer matching and researcher review; if offline mode was used, note that zero external LLM or cloud requests were executed.)*
 
 ## License
 

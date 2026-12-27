@@ -1,6 +1,6 @@
-# Contributing to Library Sentinel for Zotero 7–10
+# Contributing to Library Sentinel for Zotero 7–11
 
-Thank you for contributing to **Library Sentinel for Zotero 7–10** (Layer 0 · Library Hygiene & Citation Chaser of the **Aporia Atelier** Scholarly Research Suite).
+Thank you for contributing to **Library Sentinel for Zotero 7–11** (Layer 0 · Library Hygiene & Citation Chaser of the **Aporia Atelier** Scholarly Research Suite).
 
 ## Reporting Bugs & Feature Suggestions
 

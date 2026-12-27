@@ -1,4 +1,4 @@
-/* Library Sentinel Settings Pane Controller (Zotero 7–10) */
+/* Library Sentinel Settings Pane Controller (Zotero 7–11) */
 /* global window, document, Zotero */
 (function () {
   "use strict";

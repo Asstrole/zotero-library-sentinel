@@ -1,4 +1,4 @@
-/* Library Sentinel for Zotero 7–10 — Host Adapter & Suite Registry Integration (MIT)
+/* Library Sentinel for Zotero 7–11 — Host Adapter & Suite Registry Integration (MIT)
  * Dual-mode: exports pure helpers via module.exports for Node tests, and initializes
  * Zotero.LibrarySentinel when loaded by addon/bootstrap.js.
  */
@@ -523,7 +523,7 @@
   // Stop here when loaded under Node tests without Zotero host globals.
   if (typeof Zotero === "undefined") return;
 
-  // ── Zotero 7–10 Runtime Lifecycle ────────────────────────────────────────
+  // ── Zotero 7–11 Runtime Lifecycle ────────────────────────────────────────
 
   const core = typeof LibrarySentinelCore !== "undefined" ? LibrarySentinelCore : null;
   const _registeredMenus = [];
