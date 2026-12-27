@@ -1402,11 +1402,11 @@
   function ensureItemPaneStyle(doc) {
     if (!doc) return;
     const existing = doc.getElementById("zls-pane-style");
-    if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "2" : existing._aaRev === "2")) return;
+    if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "3" : existing._aaRev === "3")) return;
     const style = existing || doc.createElementNS(XHTML_NS, "style");
     style.id = "zls-pane-style";
-    style._aaRev = "2";
-    if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "2");
+    style._aaRev = "3";
+    if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "3");
     style.textContent = [
       ".zotero-view-item-main { min-width:0; }",
       ".zotero-view-item { min-width:0; overflow-x:hidden; }",
@@ -1488,15 +1488,19 @@
       ".zls-pane-pulse-lbl { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:7.4px; font-weight:700; letter-spacing:0.03em; text-transform:uppercase; opacity:0.78; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }",
       ".zls-pane-acts { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px; min-width:0; }",
       ".zls-pane-btn { font-size:10px; font-weight:650; padding:3.5px 6px; border-radius:5.5px; border:1px solid rgba(148,163,184,0.34); background:linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); color:inherit; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+      ".zls-pane-btn.is-wide { grid-column:1 / -1; }",
+      ".zls-pane-btn.is-demo-on { border-color:rgba(52,211,153,0.58); background:rgba(16,185,129,0.18); }",
       ".zls-pane-acts .zls-pane-btn:first-child { border-color:rgba(5,150,105,0.44); background:rgba(16,185,129,0.12); color:#047857; }",
       "@media (prefers-color-scheme: dark) { .zls-pane-btn { border-color:rgba(148,163,184,0.26); background:rgba(15,23,42,0.72); } .zls-pane-acts .zls-pane-btn:first-child { border-color:rgba(52,211,153,0.44); background:rgba(16,185,129,0.16); color:#6ee7b7; } }",
       ".zls-pane-btn:hover { background:rgba(16,185,129,0.22); border-color:rgba(16,185,129,0.68); }",
+      ".zls-pane-demo-banner { display:flex; align-items:center; justify-content:space-between; gap:5px; padding:3.5px 6px; border-radius:5.5px; border:1px solid rgba(16,185,129,0.42); background:rgba(16,185,129,0.12); font-size:9.6px; font-weight:650; }",
       ".zls-pane-muted { font-size:10.5px; opacity:0.78; line-height:1.35; overflow-wrap:anywhere; }",
     ].join("\n");
     if (!existing) (doc.head || doc.documentElement).appendChild(style);
   }
 
   const _paneRenderSeq = new WeakMap();
+  let _paneDemoMode = false;
 
   function registerItemPaneSection() {
     if (!Zotero.ItemPaneManager || typeof Zotero.ItemPaneManager.registerSection !== "function") return;
@@ -1549,15 +1553,21 @@
                 targetDoc.documentElement?.getAttribute("data-color-scheme") === "dark" ||
                 win?.matchMedia?.("(prefers-color-scheme: dark)")?.matches
               );
-          const norm = normalizeZoteroItem(item, Zotero);
+          const demoBundle = _paneDemoMode && typeof core.buildSampleHygieneAudit === "function"
+            ? core.buildSampleHygieneAudit()
+            : null;
+          const isDemoActive = Boolean(demoBundle && Array.isArray(demoBundle.items) && demoBundle.items.length);
+          const norm = isDemoActive ? demoBundle.items[0] : normalizeZoteroItem(item, Zotero);
           const lint = core.lintApa7Title(norm, { extraProperNouns: getPref("extraProperNouns", "") });
           const pp = core.detectPreprintSource(norm, { mailto: getPref("mailto", "") });
-          const pdfAtts = collectItemPdfAttachmentsForLint(item, norm);
+          const pdfAtts = isDemoActive
+            ? (Array.isArray(norm.attachments) ? norm.attachments : [])
+            : collectItemPdfAttachmentsForLint(item, norm);
           const renamePattern = String(getPref("attachmentRenamePattern", "{{authorYear}} - {{title}}") || "{{authorYear}} - {{title}}");
           const fnIssues = typeof core.lintAttachmentFilenames === "function"
             ? core.lintAttachmentFilenames(pdfAtts, { pattern: renamePattern, onlyOpaque: true })
             : [];
-          if (!_lastAuditReport && !_lazyPaneAuditInFlight) {
+          if (!isDemoActive && !_lastAuditReport && !_lazyPaneAuditInFlight) {
             _lazyPaneAuditInFlight = true;
             Promise.resolve(auditLibrary())
               .then(() => {
@@ -1568,7 +1578,17 @@
                 _lazyPaneAuditInFlight = false;
               });
           }
-          const cachedCols = (_lastAuditReport && Array.isArray(_lastAuditReport.tagCollisions)) ? _lastAuditReport.tagCollisions : [];
+          const activeReport = isDemoActive
+            ? Object.assign({}, demoBundle.report, {
+                tagCollisions: demoBundle.tagCollisions || [],
+                attachmentRenames: demoBundle.filenameIssues || [],
+                summary: Object.assign({}, (demoBundle.report && demoBundle.report.summary) || {}, {
+                  tagCollisionCount: (demoBundle.tagCollisions || []).length,
+                  attachmentRenameCount: (demoBundle.filenameIssues || []).length,
+                }),
+              })
+            : _lastAuditReport;
+          const cachedCols = (activeReport && Array.isArray(activeReport.tagCollisions)) ? activeReport.tagCollisions : [];
           const itemTagSet = new Set((Array.isArray(norm.tags) ? norm.tags : []).map((t) => String(typeof t === "string" ? t : (t && t.tag) || "").toLowerCase()).filter(Boolean));
           const itemTagCollisions = cachedCols.filter((c) => {
             if (!c) return false;
@@ -1799,7 +1819,15 @@
             titles.appendChild(dock);
           }
 
-          titles.appendChild(mk("div", "zls-pane-sub", formatItemByline(item) || norm.itemType || "Scholarly item"));
+          titles.appendChild(
+            mk(
+              "div",
+              "zls-pane-sub",
+              isDemoActive
+                ? "🧪 Sample Item · " + ([norm.creators, norm.year].filter(Boolean).join(" · ") || "Read-Only")
+                : (formatItemByline(item) || norm.itemType || "Scholarly item")
+            )
+          );
           brand.appendChild(titles);
           head.appendChild(brand);
           if (
@@ -1818,8 +1846,21 @@
           }
           wrap.appendChild(head);
 
+          if (isDemoActive) {
+            const dBar = mk("div", "zls-pane-demo-banner");
+            dBar.appendChild(mk("span", "", "🧪 Sample Hygiene Audit (6 synthetic items · read-only)"));
+            const exBtn = mk("button", "zls-pane-console-btn", "Exit");
+            exBtn.setAttribute("type", "button");
+            exBtn.addEventListener("click", () => {
+              _paneDemoMode = false;
+              paintPane();
+            });
+            dBar.appendChild(exBtn);
+            wrap.appendChild(dBar);
+          }
+
           // 6-Lamp Avionics Hardware Annunciator Dashboard
-          const canEdit = isLibraryEditable(item.libraryID, Zotero);
+          const canEdit = !isDemoActive && isLibraryEditable(item.libraryID, Zotero);
           const hasPdf = Boolean(norm.hasPdf || pdfAtts.length > 0);
           const rawDoi = String(norm.doi || "").trim();
           const rawCite = String(norm.citekey || "").replace(/^@/, "").trim();
@@ -2003,18 +2044,23 @@
           const pulseBox = mk("div", "zls-pane-pulse");
           const pHead = mk("div", "zls-pane-annun-top");
           pHead.appendChild(mk("span", "zls-pane-kicker", "LIBRARY HYGIENE PULSE"));
-          if (_lastAuditReport && _lastAuditReport.summary) {
-            const s = _lastAuditReport.summary;
-            pHead.appendChild(mk("span", "zls-pane-meter-lbl", (s.totalItems || _cachedAuditItems.length || 0) + " items"));
+          if (activeReport && activeReport.summary) {
+            const s = activeReport.summary;
+            const totalItemsCount = Number(s.totalItems || (isDemoActive ? demoBundle.items.length : _cachedAuditItems.length) || 0);
+            const rawScore = s.healthScore != null ? s.healthScore : s.hygieneScore;
+            const pulseCountTxt = Number.isFinite(Number(rawScore)) && totalItemsCount > 0
+              ? `Hygiene ${Math.round(Number(rawScore))}/100 · ${totalItemsCount} items`
+              : `${totalItemsCount} items`;
+            pHead.appendChild(mk("span", "zls-pane-meter-lbl", pulseCountTxt));
             pulseBox.appendChild(pHead);
             const pGrid = mk("div", "zls-pane-pulse-grid");
             const pDefs = [
-              { tab: "apa", lbl: "APA 7", n: Number(s.apaFixCount || s.apaCount || (_lastAuditReport.apaIssues || []).length || 0) },
-              { tab: "preprints", lbl: "Preprints", n: Number(s.preprintCount || (_lastAuditReport.preprints || []).length || 0) },
-              { tab: "duplicates", lbl: "Duplicates", n: Number(s.duplicateGroupCount || s.duplicateCount || (_lastAuditReport.duplicateGroups || []).length || 0) },
-              { tab: "tags", lbl: "Tag Case", n: Number(s.tagCollisionCount || (_lastAuditReport.tagCollisions || []).length || 0) },
-              { tab: "filenames", lbl: "PDF Names", n: Number(s.attachmentRenameCount || (_lastAuditReport.attachmentRenames || []).length || 0) },
-              { tab: "missing", lbl: "No PDF", n: Number(s.missingPdfCount || (_lastAuditReport.missingPdfItems || []).length || 0) },
+              { tab: "apa", lbl: "APA 7", n: Number(s.apaFixCount || s.apaCount || (activeReport.apaIssues || []).length || 0) },
+              { tab: "preprints", lbl: "Preprints", n: Number(s.preprintCount || (activeReport.preprints || []).length || 0) },
+              { tab: "duplicates", lbl: "Duplicates", n: Number(s.duplicateGroupCount || s.duplicateCount || (activeReport.duplicateGroups || []).length || 0) },
+              { tab: "tags", lbl: "Tag Case", n: Number(s.tagCollisionCount || (activeReport.tagCollisions || []).length || 0) },
+              { tab: "filenames", lbl: "PDF Names", n: Number(s.attachmentRenameCount || (activeReport.attachmentRenames || []).length || 0) },
+              { tab: "missing", lbl: "No PDF", n: Number(s.missingPdfCount || (activeReport.missingPdfItems || activeReport.missingPdfs || []).length || 0) },
             ];
             for (const pd of pDefs) {
               const pb = mk("button", "zls-pane-pulse-btn" + (pd.n > 0 ? " has-hits" : ""));
@@ -2048,6 +2094,19 @@
           chaseBtn.setAttribute("type", "button");
           chaseBtn.addEventListener("click", () => openWindow("My Library", null, { tab: "chaser" }));
           acts.appendChild(chaseBtn);
+          const demoBtn = mk("button", "zls-pane-btn is-wide" + (isDemoActive ? " is-demo-on" : ""), isDemoActive ? "Exit Sample Audit" : "🧪 Sample Audit");
+          demoBtn.setAttribute("type", "button");
+          demoBtn.setAttribute(
+            "title",
+            isDemoActive
+              ? "Return to your live Zotero library diagnostics"
+              : "Run a 100% in-memory sample hygiene audit over 6 synthetic defective items (zero library writes)"
+          );
+          demoBtn.addEventListener("click", () => {
+            _paneDemoMode = !_paneDemoMode;
+            paintPane();
+          });
+          acts.appendChild(demoBtn);
           wrap.appendChild(acts);
           host.appendChild(wrap);
         };
