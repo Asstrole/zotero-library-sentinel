@@ -25,7 +25,7 @@ async function startup({ id, version, rootURI }, reason) {
     ["locale", "library-sentinel", "en-US", rootURI + "locale/en-US/"],
   ]);
 
-  const verQ = `?v=${encodeURIComponent(version || "1.3.0")}`;
+  const verQ = `?v=${encodeURIComponent(version || "1.3.1")}`;
   const isUriLoadError = (err) => {
     if (!err) return false;
     const name = String(err.name || "");

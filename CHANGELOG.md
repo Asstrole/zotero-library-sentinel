@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.3.1] - 2026-12-28
+
+- Multi-hop Dark/Light Item-Pane theme sync, optional `22px` Zotero bottom status bar & smart-sorted L0-L5 Violet Orb menu, 2-tier Aporia Orb sizing, and active-tab `[?]` Visual Studio Guide routing.
+
 ## [1.3.0] - 2026-12-25
 
 - **Zotero 11 (`Firefox 153 ESR`) Compatibility & Multi-Window Active-Pane Resolution (`2026-12-26`):** Bumped `strict_max_version` to `"11.*"`, migrated `bootstrap.js` to `Services.scriptloader.loadSubScriptWithOptions(..., { allowUnsafeURL: true })` with Zotero 7 fallback, and synced `6`-way `pipeline-guide-zotero.js` (`Zotero.getActiveZoteroPane()` + `zp.document?.defaultView`) for Zotero 11 multi-window (`Ctrl+N`) and multi-library-tab (`Ctrl+T`) awareness.
