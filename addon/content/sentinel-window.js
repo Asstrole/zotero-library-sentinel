@@ -577,6 +577,7 @@
     const openSentinelStudioGuide = () => {
       if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
         AporiaPipelineGuideZotero.openStudioGuideDialog(doc, "library-sentinel", {
+          initialTab: state.tab || state.activeTab || "hygiene-overview",
           actions: [
             {
               label: "🧪 Load Sample Audit",
