@@ -2120,7 +2120,7 @@
           };
           const pgZotWatch = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || (typeof Zotero !== "undefined" && Zotero.AporiaPipelineGuideZotero) || null;
           if (pgZotWatch && typeof pgZotWatch.bindZoteroThemeWatcher === "function") {
-            pgZotWatch.bindZoteroThemeWatcher(targetDoc, onSentinelThemeChange, body);
+            pgZotWatch.bindZoteroThemeWatcher(targetDoc, onSentinelThemeChange, body, { persistent: true });
           } else if (win && typeof win.matchMedia === "function") {
             try {
               const mq = win.matchMedia("(prefers-color-scheme: dark)");
