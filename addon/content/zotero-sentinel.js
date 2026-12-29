@@ -558,6 +558,12 @@
     }
   }
 
+  function setPref(key, value) {
+    try {
+      Zotero.Prefs.set(PREF_PREFIX + key, value, true);
+    } catch (_) {}
+  }
+
   function notify(title, body) {
     try {
       const pw = new Zotero.ProgressWindow({ closeOnClick: true });
@@ -696,6 +702,9 @@
       }),
     });
     _lastAuditReport = finalReport;
+    try {
+      setPref("lastAuditSummaryJson", JSON.stringify(finalReport.summary || {}));
+    } catch (_) {}
     return finalReport;
   }
 
@@ -1402,16 +1411,15 @@
   function ensureItemPaneStyle(doc) {
     if (!doc) return;
     const existing = doc.getElementById("zls-pane-style");
-    if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "3" : existing._aaRev === "3")) return;
+    if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "4" : existing._aaRev === "4")) return;
     const style = existing || doc.createElementNS(XHTML_NS, "style");
     style.id = "zls-pane-style";
-    style._aaRev = "3";
-    if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "3");
+    style._aaRev = "4";
+    if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "4");
     style.textContent = [
       ".zotero-view-item-main { min-width:0; }",
-      ".zotero-view-item { min-width:0; overflow-x:hidden; }",
       'item-pane-custom-section[data-pane="' + PANE_SECTION_ID + '"], collapsible-section[data-pane="' + PANE_SECTION_ID + '"], collapsible-section[data-pane="' + PANE_SECTION_ID + '"] > .body, .zls-pane-body { min-width:0; max-width:100%; width:100%; box-sizing:border-box; }',
-      ".zls-pane { display:flex; flex-direction:column; gap:6px; padding:3px 6px 6px 2px; font-size:11.5px; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:hidden; contain:inline-size; }",
+      ".zls-pane { display:flex; flex-direction:column; gap:6px; padding:3px 6px 6px 2px; font-size:11.5px; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:clip; overflow-y:visible; contain:inline-size; }",
       ".zls-pane-head { position:relative; display:flex; align-items:flex-start; justify-content:space-between; gap:6px; padding:6px 7px; border-radius:8px; border:1px solid rgba(5,150,105,0.28); border-left:2.5px solid #059669; background:linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 2px rgba(15,23,42,0.04); width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow:visible; }",
       "@media (prefers-color-scheme: dark) { .zls-pane-head { border-color:rgba(20,184,166,0.32); border-left-color:#34d399; background:linear-gradient(180deg, rgba(15,23,42,0.76) 0%, rgba(9,14,26,0.90) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.045); } }",
       ".zls-pane-brand { display:flex; align-items:flex-start; gap:7px; min-width:0; flex:1 1 0; width:0; overflow:hidden; }",
@@ -1567,16 +1575,17 @@
           const fnIssues = typeof core.lintAttachmentFilenames === "function"
             ? core.lintAttachmentFilenames(pdfAtts, { pattern: renamePattern, onlyOpaque: true })
             : [];
-          if (!isDemoActive && !_lastAuditReport && !_lazyPaneAuditInFlight) {
-            _lazyPaneAuditInFlight = true;
-            Promise.resolve(auditLibrary())
-              .then(() => {
-                _lazyPaneAuditInFlight = false;
-                if (body && body.isConnected && _paneRenderSeq.get(body) === renderSeq) paintPane();
-              })
-              .catch(() => {
-                _lazyPaneAuditInFlight = false;
-              });
+          let persistedSummaryReport = null;
+          if (!isDemoActive && !_lastAuditReport) {
+            try {
+              const rawSum = String(getPref("lastAuditSummaryJson", "") || "");
+              if (rawSum) {
+                const parsedSum = JSON.parse(rawSum);
+                if (parsedSum && typeof parsedSum === "object") {
+                  persistedSummaryReport = { summary: parsedSum, tagCollisions: [], attachmentRenames: [] };
+                }
+              }
+            } catch (_) {}
           }
           const activeReport = isDemoActive
             ? Object.assign({}, demoBundle.report, {
@@ -1587,7 +1596,7 @@
                   attachmentRenameCount: (demoBundle.filenameIssues || []).length,
                 }),
               })
-            : _lastAuditReport;
+            : (_lastAuditReport || persistedSummaryReport);
           const cachedCols = (activeReport && Array.isArray(activeReport.tagCollisions)) ? activeReport.tagCollisions : [];
           const itemTagSet = new Set((Array.isArray(norm.tags) ? norm.tags : []).map((t) => String(typeof t === "string" ? t : (t && t.tag) || "").toLowerCase()).filter(Boolean));
           const itemTagCollisions = cachedCols.filter((c) => {
