@@ -555,9 +555,13 @@
 
   async function stageFrontierWorkInShareKit(cand) {
     const z = getZotero();
+    const pgz =
+      (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) ||
+      (typeof window !== "undefined" && window.AporiaPipelineGuideZotero) ||
+      (z && z.AporiaPipelineGuideZotero);
     const stageFn = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.stageAssetsInShareKit;
-    if (typeof stageFn !== "function") {
-      state.statusMsg = "Install or enable Taxonomy Triage to stage Frontier briefs into the Share Kit Cart.";
+    if ((!pgz || typeof pgz.stageZoteroShareKitAssets !== "function") && typeof stageFn !== "function") {
+      state.statusMsg = "Share Kit Cart runtime unavailable.";
       render();
       return;
     }
@@ -577,21 +581,29 @@
       cand.abstractText || "_No abstract indexed on OpenAlex._",
       "",
     ].filter((l) => l !== null);
+    const payload = [
+      {
+        id: "frontier_" + (cand.openAlexId || cand.uid),
+        title: "Frontier Brief: " + title.slice(0, 64),
+        fileName: "Frontier_" + (cand.openAlexId || "Brief") + ".md",
+        ext: ".md",
+        stageId: "l0",
+        sourceLabel: "Living Frontier",
+        content: lines.join("\n"),
+        tags: ["#living-frontier"],
+      },
+    ];
     try {
-      await stageFn(
-        [
-          {
-            id: "frontier_" + (cand.openAlexId || cand.uid),
-            title: "Frontier Brief: " + title.slice(0, 64),
-            fileName: "Frontier_" + (cand.openAlexId || "Brief") + ".md",
-            ext: ".md",
-            content: lines.join("\n"),
-            tags: ["#living-frontier"],
-          },
-        ],
-        { parentWin: window, openShareTab: false }
-      );
-      state.statusMsg = "Staged \"" + title.slice(0, 48) + "\" brief into Colleague Share Kit Cart.";
+      if (pgz && typeof pgz.stageZoteroShareKitAssets === "function") {
+        await pgz.stageZoteroShareKitAssets(window, payload, {
+          stageId: "l0",
+          sourceLabel: "Living Frontier",
+          openShareTab: false,
+        });
+      } else {
+        await stageFn(payload, { parentWin: window, openShareTab: false });
+      }
+      state.statusMsg = "🎁 Staged \"" + title.slice(0, 48) + "\" brief in 🛒 Colleague Share Kit.";
       render();
     } catch (e) {
       state.statusMsg = "Could not stage brief: " + String((e && e.message) || e);
@@ -831,28 +843,40 @@
     shareKitBtn.addEventListener("click", async () => {
       try {
         const z = getZotero();
+        const pgz =
+          (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) ||
+          (typeof window !== "undefined" && window.AporiaPipelineGuideZotero) ||
+          (z && z.AporiaPipelineGuideZotero);
         const stageFn = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.stageAssetsInShareKit;
-        if (typeof stageFn !== "function") {
-          state.statusMsg = "Install or enable Taxonomy Triage to stage reports into the Colleague Share Kit Cart.";
+        if ((!pgz || typeof pgz.stageZoteroShareKitAssets !== "function") && typeof stageFn !== "function") {
+          state.statusMsg = "Share Kit Cart runtime unavailable.";
           render();
           return;
         }
         const dateISO = new Date().toISOString().slice(0, 10);
         const md = buildHygieneMarkdownReport();
-        await stageFn(
-          [
-            {
-              id: `ext_sentinel_hygiene_${dateISO}`,
-              title: `Library Sentinel Hygiene Report (${state.scopeLabel || "Library"})`,
-              fileName: `Sentinel_Hygiene_Report_${dateISO}.md`,
-              ext: ".md",
-              content: md,
-              tags: ["#library-sentinel", "#hygiene-audit"],
-            },
-          ],
-          { parentWin: window, openShareTab: true }
-        );
-        state.statusMsg = "Staged Hygiene Report (.md) into Colleague Share Kit Cart.";
+        const payload = [
+          {
+            id: `ext_sentinel_hygiene_${dateISO}`,
+            title: `Library Sentinel Hygiene Report (${state.scopeLabel || "Library"})`,
+            fileName: `Sentinel_Hygiene_Report_${dateISO}.md`,
+            ext: ".md",
+            stageId: "l0",
+            sourceLabel: "Library Sentinel",
+            content: md,
+            tags: ["#library-sentinel", "#hygiene-audit"],
+          },
+        ];
+        if (pgz && typeof pgz.stageZoteroShareKitAssets === "function") {
+          await pgz.stageZoteroShareKitAssets(window, payload, {
+            stageId: "l0",
+            sourceLabel: "Library Sentinel",
+            openShareTab: false,
+          });
+        } else {
+          await stageFn(payload, { parentWin: window, openShareTab: false });
+        }
+        state.statusMsg = "🎁 Staged Hygiene Report (.md) into 🛒 Colleague Share Kit.";
         render();
       } catch (e) {
         state.statusMsg = "Share Kit staging failed: " + (e.message || e);
