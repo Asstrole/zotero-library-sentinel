@@ -21,7 +21,7 @@ python3 build.py
 - Keep `addon/content/sentinel-core.js` 100% pure JavaScript and byte-identical (`cmp -s`) with `obsidian-taxonomy-zotero-sync/src/core/sentinel-core.js`.
 - Unregister all `Zotero.ItemPaneManager` sections, `Zotero.Notifier` observers, preference panes, menus, and `Zotero.ResearcherSuiteRegistry` providers cleanly inside `onMainWindowUnload` / `onShutdown`.
 - Ensure Crossref and OpenAlex network lookups run strictly on explicit user trigger, transmitting bare DOIs or bibliographic tokens only.
-- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 16-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
+- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 18-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
 
 ## Pull Requests
 

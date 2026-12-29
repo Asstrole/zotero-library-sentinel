@@ -8,7 +8,7 @@
 
   const PREF_PREFIX = "extensions.zotero.library-sentinel.";
   const PLUGIN_ID = "zotero-library-sentinel";
-  const DEFAULT_VERSION = "1.3.3";
+  const DEFAULT_VERSION = "1.3.4";
   const XHTML_NS = "http://www.w3.org/1999/xhtml";
   const MENU_CLASS = "zls-injected-menu";
   const PANE_SECTION_ID = "library-sentinel-pane";
@@ -1770,6 +1770,16 @@
               },
             },
             {
+              ok: Boolean(Zotero.QualitativeStudio),
+              color: isDark ? "#e879f9" : "#a21caf",
+              tip: "L1.5 · Qualitative Studio — Open CAQDAS, Transcripts & REFI-QDA",
+              path: "M9 5H2v7l6.29 6.29c.94.94 2.48.94 3.42 0l3.58-3.58c.94-.94.94-2.48 0-3.42L9 5Z M6 9.01V9 M15 5l6.3 6.3a2.4 2.4 0 0 1 0 3.4L17 19",
+              run: () => {
+                const api = Zotero.QualitativeStudio && (Zotero.QualitativeStudio.openWindow ? Zotero.QualitativeStudio : Zotero.QualitativeStudio.api);
+                if (api && typeof api.openWindow === "function") api.openWindow({ parentWin: win });
+              },
+            },
+            {
               ok: Boolean(Zotero.TaxonomyTriage && Zotero.TaxonomyTriage.api && Zotero.TaxonomyTriage.api.openCommandCenterWindow),
               color: isDark ? "#38bdf8" : "#0284c7",
               tip: "Aporia Atelier Command Center",
@@ -1785,6 +1795,16 @@
                 const api = Zotero.TaxonomyConstellation && (Zotero.TaxonomyConstellation.api || Zotero.TaxonomyConstellation);
                 if (api && typeof api.openWindow === "function") api.openWindow({ parentWin: win });
                 else if (api && typeof api.openConstellationWindow === "function") api.openConstellationWindow(win);
+              },
+            },
+            {
+              ok: Boolean(Zotero.EvidenceLoom),
+              color: isDark ? "#fb923c" : "#c2410c",
+              tip: "L3.5 · Evidence Loom — Open Manuscript Outliner & R&R Studio",
+              path: "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z M22 17.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65 M22 12.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65",
+              run: () => {
+                const api = Zotero.EvidenceLoom && (Zotero.EvidenceLoom.openWindow ? Zotero.EvidenceLoom : Zotero.EvidenceLoom.api);
+                if (api && typeof api.openWindow === "function") api.openWindow({ parentWin: win });
               },
             },
             {
