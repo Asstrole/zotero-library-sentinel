@@ -59,8 +59,8 @@ test("zotero-sentinel pure helpers normalize items and plan non-destructive Extr
 });
 
 test("Citation Chaser helpers parse refs, build bare lookup URLs, normalize candidates, and plan imports", () => {
-  assert.equal(core.CORE_VERSION, "1.1.0");
-  assert.equal(adapter.DEFAULT_VERSION, "1.3.4");
+  assert.equal(core.CORE_VERSION, "1.2.0");
+  assert.equal(adapter.DEFAULT_VERSION, "1.3.5");
 
   const parsedDoi = core.parseSelectedReferenceText(
     "[14] Newman, G. E., & Bloom, P. (2012). Art and authen-\nticity: The importance of originals in judgments of value. doi:10.1037/a0026035."
@@ -143,4 +143,127 @@ test("Citation Chaser helpers parse refs, build bare lookup URLs, normalize cand
   assert.equal(staleTagCheck.counts.tagCollisions, 1);
   assert.equal(staleTagCheck.reasons.some((r) => r.includes("[object Object]")), false);
   assert.equal(staleTagCheck.reasons.some((r) => /#LLM vs #llm|#llm vs #LLM/.test(r)), true);
+});
+
+test("Living Frontier v1.2 helpers reconstruct abstracts, filter/deduplicate OpenAlex noise, match library items, and seed queries", () => {
+  const abs = core.reconstructOpenAlexAbstract({
+    "Abstract:": [0],
+    Perceived: [1],
+    authenticity: [2, 7],
+    shapes: [3],
+    collector: [4],
+    valuation: [5],
+    and: [6],
+    judgments: [8],
+  });
+  assert.equal(abs, "Perceived authenticity shapes collector valuation and authenticity judgments");
+
+  const filteredUrl = core.buildOpenAlexFrontierUrl("NFT authenticity", {
+    days: 90,
+    peerReviewedOnly: true,
+    oaOnly: true,
+    citesWorkId: "https://openalex.org/W2123456789",
+    sort: "cited",
+    perPage: 25,
+    mailto: "scholar@example.org",
+  });
+  assert.match(filteredUrl, /primary_location\.source\.type:journal/);
+  assert.match(filteredUrl, /type:article\|review/);
+  assert.match(filteredUrl, /is_oa:true/);
+  assert.match(filteredUrl, /cites:W2123456789/);
+  assert.match(filteredUrl, /sort=cited_by_count:desc/);
+  assert.match(filteredUrl, /per-page=25/);
+
+  const allTimeUrl = core.buildOpenAlexFrontierUrl("digital provenance", { days: "all", sort: "relevance" });
+  assert.equal(allTimeUrl.includes("from_publication_date"), false);
+  assert.match(allTimeUrl, /sort=relevance_score:desc/);
+
+  const normalized = core.normalizeFrontierResults(
+    [
+      // Duplicate Zenodo v1 & v2 of the same paper
+      {
+        id: "https://openalex.org/W1001",
+        display_name: "A Library on a Piece of Paper: Folding and Signed Spurts",
+        type: "preprint",
+        publication_year: 2026,
+        doi: "https://doi.org/10.5281/zenodo.25584798",
+        cited_by_count: 0,
+        authorships: [{ author: { display_name: "Larry Brunken" } }],
+        primary_location: { source: { display_name: "Zenodo", type: "repository" } },
+      },
+      {
+        id: "https://openalex.org/W1002",
+        display_name: "A Library on a Piece of Paper: folding and signed spurts",
+        type: "preprint",
+        publication_year: 2026,
+        doi: "https://doi.org/10.5281/zenodo.25584855",
+        cited_by_count: 2,
+        authorships: [{ author: { display_name: "Larry Brunken" } }],
+        primary_location: { source: { display_name: "Zenodo", type: "repository" } },
+        best_oa_location: { pdf_url: "https://zenodo.org/records/25584855/files/paper.pdf" },
+      },
+      // Nameless bare journal issue dump (should be suppressed)
+      {
+        id: "https://openalex.org/W1003",
+        display_name: "JOURNAL OF HUMANITIES AND SOCIAL STUDIES",
+        type: "article",
+        publication_year: 2026,
+        doi: "https://doi.org/10.48047/jhss",
+        authorships: [],
+        primary_location: { source: { display_name: "Journal of Humanities and Social Studies", type: "journal" } },
+      },
+      // ALL-CAPS peer-reviewed item already in library + HTML oa_url (should not masquerade as direct PDF)
+      {
+        id: "https://openalex.org/W1004",
+        display_name: "BUILDING BRAND EQUITY THROUGH VIRTUAL EXPERIENCES",
+        type: "article",
+        publication_year: 2026,
+        doi: "https://doi.org/10.1016/j.aprep.2026.100018",
+        cited_by_count: 10,
+        authorships: [{ author: { display_name: "Horst Treiblmaier" } }],
+        primary_location: { source: { display_name: "Acta Psychologica Reports", type: "journal" } },
+        open_access: { is_oa: true, oa_url: "https://www.sciencedirect.com/science/article/pii/S311798" },
+        abstract_inverted_index: { Blockchain: [0], psychology: [1], agenda: [2] },
+      },
+    ],
+    {
+      libraryItems: [
+        { key: "EXISTING1", itemID: 99, citekey: "treiblmaier2026", title: "Building brand equity through virtual experiences", year: "2026", doi: "10.1016/j.aprep.2026.100018", hasPdf: true },
+      ],
+    }
+  );
+
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized[0].openAlexId, "W1002");
+  assert.equal(normalized[0].citedByCount, 2);
+  assert.equal(normalized[0].oaPdfUrl, "https://zenodo.org/records/25584855/files/paper.pdf");
+
+  assert.equal(normalized[1].proposedApaTitle, "Building brand equity through virtual experiences");
+  assert.equal(normalized[1].titleChanged, true);
+  assert.equal(normalized[1].oaPdfUrl, "");
+  assert.equal(normalized[1].oaLandingUrl, "https://www.sciencedirect.com/science/article/pii/S311798");
+  assert.equal(normalized[1].abstractText, "Blockchain psychology agenda");
+  assert.equal(normalized[1].existingItem.key, "EXISTING1");
+
+  const frontierPlan = core.planZoteroImportItem(normalized[1], {
+    via: "living-frontier",
+    applyApa7Title: true,
+    extraTags: ["#frontier-inbox"],
+  });
+  assert.equal(frontierPlan.fields.title, "Building brand equity through virtual experiences");
+  assert.equal(frontierPlan.fields.abstractNote, "Blockchain psychology agenda");
+  assert.match(frontierPlan.fields.extra, /OpenAlex-ID: W1004/);
+  assert.deepEqual(frontierPlan.tags, ["#living-frontier", "#frontier-inbox"]);
+
+  const seeds = core.extractFrontierSeedsFromObjectives([
+    {
+      id: "obj1",
+      name: "Authenticity (Newman 2019 + Dutton 2003)",
+      studyTag: "#authenticity",
+      color: "#38BDF8",
+      lensEntries: [{ name: "Custodial Provenance" }, { name: "Artistic Aura" }],
+    },
+  ]);
+  assert.equal(seeds.length, 1);
+  assert.match(seeds[0].query, /Authenticity Custodial Provenance/i);
 });

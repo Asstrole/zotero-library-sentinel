@@ -16,7 +16,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : typeof window !== "undefined" ? window : this, function () {
   "use strict";
 
-  const CORE_VERSION = "1.1.0";
+  const CORE_VERSION = "1.2.0";
   const SENTINEL_PLUGIN_ID = "zotero-library-sentinel";
 
   const SCHOLARLY_ITEM_TYPES = new Set([
@@ -864,19 +864,431 @@
 
   // ── Living Literature Frontier & Markdown Formatters ──────────────────────
 
+  function normalizeOpenAlexWorkId(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    const m = /(?:^|openalex\.org\/)(W\d{4,16})(?:$|[/?#])/i.exec(s);
+    return m ? "W" + m[1].slice(1) : "";
+  }
+
+  function reconstructOpenAlexAbstract(invertedIndex) {
+    if (!invertedIndex || typeof invertedIndex !== "object" || Array.isArray(invertedIndex)) {
+      return "";
+    }
+    const keys = Object.keys(invertedIndex);
+    if (!keys.length) return "";
+    let maxIdx = -1;
+    for (let i = 0; i < keys.length; i++) {
+      const positions = invertedIndex[keys[i]];
+      if (!Array.isArray(positions)) continue;
+      for (let j = 0; j < positions.length; j++) {
+        const pos = Number(positions[j]);
+        if (Number.isInteger(pos) && pos >= 0 && pos <= 4000 && pos > maxIdx) {
+          maxIdx = pos;
+        }
+      }
+    }
+    if (maxIdx < 0) return "";
+    const words = new Array(maxIdx + 1);
+    for (let i = 0; i < keys.length; i++) {
+      const word = String(keys[i] || "").trim();
+      if (!word) continue;
+      const positions = invertedIndex[keys[i]];
+      if (!Array.isArray(positions)) continue;
+      for (let j = 0; j < positions.length; j++) {
+        const pos = Number(positions[j]);
+        if (Number.isInteger(pos) && pos >= 0 && pos <= maxIdx) {
+          words[pos] = word;
+        }
+      }
+    }
+    const joined = words
+      .filter((w) => typeof w === "string" && w.length > 0)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .replace(/^(?:abstract|summary)\s*[:.\-\u2014]?\s+/i, "")
+      .trim();
+    return joined;
+  }
+
+  function isLikelyDirectPdfUrl(url) {
+    const u = safeHttpUrl(url);
+    if (!u) return false;
+    return (
+      /\.pdf(?:$|[?#])/i.test(u) ||
+      /\/pdf\/|\/epdf\/|download=true|article\/download\/|bitstream\/.+\/download/i.test(u)
+    );
+  }
+
   function buildOpenAlexFrontierUrl(query, opts) {
     const q = String(query || "").trim();
     const o = opts || {};
-    const days = Number(o.days) > 0 ? Math.min(365, Math.round(Number(o.days))) : 30;
     const limit = Number(o.perPage) > 0 ? Math.min(50, Math.round(Number(o.perPage))) : 15;
-    const sinceDate = o.fromDate
-      ? String(o.fromDate).slice(0, 10)
-      : new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 10);
-    let url = "https://api.openalex.org/works?filter=from_publication_date:" + encodeURIComponent(sinceDate);
-    if (q) url += "&search=" + encodeURIComponent(q);
-    url += "&sort=publication_date:desc&per-page=" + limit;
-    if (o.mailto) url += "&mailto=" + encodeURIComponent(String(o.mailto).trim());
-    return url;
+    const isAllTime = o.days === 0 || o.days === "0" || String(o.days || "").toLowerCase() === "all";
+    const days = !isAllTime && Number(o.days) > 0 ? Math.min(3650, Math.round(Number(o.days))) : 30;
+
+    const filters = [];
+    if (o.fromDate) {
+      filters.push("from_publication_date:" + encodeURIComponent(String(o.fromDate).slice(0, 10)));
+    } else if (!isAllTime) {
+      const sinceDate = new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 10);
+      filters.push("from_publication_date:" + encodeURIComponent(sinceDate));
+    }
+    if (o.peerReviewedOnly === true) {
+      filters.push("primary_location.source.type:journal");
+      filters.push("type:article|review");
+    }
+    if (o.oaOnly === true) {
+      filters.push("is_oa:true");
+    }
+    const citesId = normalizeOpenAlexWorkId(o.citesWorkId);
+    if (citesId) {
+      filters.push("cites:" + citesId);
+    }
+
+    const params = [];
+    if (filters.length) {
+      params.push("filter=" + filters.join(","));
+    }
+    if (q) {
+      params.push("search=" + encodeURIComponent(q));
+    }
+    const rawSort = String(o.sort || "date").trim().toLowerCase();
+    let sortExpr = "publication_date:desc";
+    if (rawSort === "cited" || rawSort === "citations") {
+      sortExpr = "cited_by_count:desc";
+    } else if (rawSort === "relevance") {
+      sortExpr = q ? "relevance_score:desc" : "cited_by_count:desc";
+    }
+    params.push("sort=" + sortExpr);
+    params.push("per-page=" + limit);
+    if (o.mailto) {
+      params.push("mailto=" + encodeURIComponent(String(o.mailto).trim()));
+    }
+    return "https://api.openalex.org/works?" + params.join("&");
+  }
+
+  function buildOpenAlexResolveWorkUrl(itemOrQuery, opts) {
+    const o = opts || {};
+    const mailto = o.mailto ? String(o.mailto).trim() : "";
+    const mailQuery = mailto ? "?mailto=" + encodeURIComponent(mailto) : "";
+    const mailParam = mailto ? "&mailto=" + encodeURIComponent(mailto) : "";
+
+    if (typeof itemOrQuery === "string") {
+      const asWorkId = normalizeOpenAlexWorkId(itemOrQuery);
+      if (asWorkId) return "https://api.openalex.org/works/" + asWorkId + mailQuery;
+      const asDoi = normalizeDoi(itemOrQuery);
+      if (asDoi) return "https://api.openalex.org/works/https://doi.org/" + encodeDoiPath(asDoi) + mailQuery;
+      const cleanQ = itemOrQuery.trim();
+      return cleanQ ? "https://api.openalex.org/works?search=" + encodeURIComponent(cleanQ) + "&per-page=3" + mailParam : "";
+    }
+
+    const it = itemOrQuery || {};
+    const workId = normalizeOpenAlexWorkId(it.openAlexId || it.id);
+    if (workId) return "https://api.openalex.org/works/" + workId + mailQuery;
+    const doi = normalizeDoi(it.doi || it.DOI);
+    if (doi) return "https://api.openalex.org/works/https://doi.org/" + encodeDoiPath(doi) + mailQuery;
+    const title = String(it.title || "").trim();
+    if (!title) return "";
+    return "https://api.openalex.org/works?search=" + encodeURIComponent(title) + "&per-page=3" + mailParam;
+  }
+
+  function normalizeFrontierResults(rawResults, opts) {
+    const list = Array.isArray(rawResults) ? rawResults : [];
+    const o = opts || {};
+    const libItems = Array.isArray(o.libraryItems) ? o.libraryItems : [];
+    const deduplicate = o.deduplicate !== false;
+    const hideBareIssues = o.hideBareIssues !== false;
+
+    const libByDoi = new Map();
+    const libByTitleYear = new Map();
+    const libByLongTitle = new Map();
+    for (let i = 0; i < libItems.length; i++) {
+      const li = libItems[i];
+      if (!li || typeof li !== "object") continue;
+      const entry = {
+        id: String(li.id || ""),
+        itemID: li.itemID != null ? li.itemID : null,
+        key: String(li.key || ""),
+        citekey: String(li.citekey || ""),
+        title: String(li.title || ""),
+        hasPdf: Boolean(li.hasPdf),
+        libraryScope: String(li.libraryScope || "users/0"),
+      };
+      const lDoi = normalizeDoi(li.doi || li.DOI);
+      if (lDoi && !libByDoi.has(lDoi)) libByDoi.set(lDoi, entry);
+      const tKey = normalizeTitleKey(li.title);
+      const lYr = String(li.year || extractYearNum(li.date) || "");
+      if (tKey.length >= 12 && lYr) {
+        const ty = tKey + "|" + lYr;
+        if (!libByTitleYear.has(ty)) libByTitleYear.set(ty, entry);
+      }
+      if (tKey.length >= 26 && !libByLongTitle.has(tKey)) {
+        libByLongTitle.set(tKey, entry);
+      }
+    }
+
+    const mapped = [];
+    for (let i = 0; i < list.length; i++) {
+      const w = list[i];
+      if (!w || typeof w !== "object") continue;
+      const rawWorkType = String(w.type || w.rawWorkType || "").toLowerCase();
+      if (hideBareIssues && (rawWorkType === "paratext" || rawWorkType === "journal-issue" || rawWorkType === "component")) {
+        continue;
+      }
+
+      const rawTitle = String(w.display_name || w.title || "").replace(/\s+/g, " ").trim();
+      const doi = normalizeDoi(w.doi || w.DOI);
+      if (!rawTitle && !doi) continue;
+
+      const primaryLoc = w.primary_location || null;
+      const primarySource = primaryLoc && primaryLoc.source ? primaryLoc.source : null;
+      const venue = primarySource
+        ? String(primarySource.display_name || "").trim()
+        : String(w.publicationTitle || w.venue || "").trim();
+      const sourceType = primarySource
+        ? String(primarySource.type || "").toLowerCase()
+        : String(w.sourceType || "").toLowerCase();
+      const publisher = (primarySource && primarySource.host_organization_name)
+        ? String(primarySource.host_organization_name).trim()
+        : String(w.publisher || "").trim();
+
+      let creators = [];
+      if (Array.isArray(w.creators) && w.creators.length) {
+        creators = w.creators.slice();
+      } else if (Array.isArray(w.authorships)) {
+        creators = w.authorships
+          .map((a) => splitDisplayNameToCreator(a && a.author && a.author.display_name))
+          .filter(Boolean);
+      } else if (typeof w.authors === "string" && w.authors.trim()) {
+        creators = w.authors
+          .split(",")
+          .map((nm) => splitDisplayNameToCreator(nm))
+          .filter(Boolean);
+      }
+
+      // Suppress nameless bare journal-issue dumps (e.g., title == journal name with 0 authors)
+      if (hideBareIssues && creators.length === 0) {
+        const tNorm = normalizeTitleKey(rawTitle);
+        const vNorm = normalizeTitleKey(venue);
+        if (!tNorm || (vNorm && tNorm === vNorm) || /^(?:journal|proceedings|volume|issue|editorial\s+board)\b/i.test(rawTitle)) {
+          continue;
+        }
+      }
+
+      const authorNames = creators
+        .map((c) => c.lastName ? (c.firstName ? c.firstName + " " + c.lastName : c.lastName) : (c.name || ""))
+        .filter(Boolean);
+      const authorsLabel = authorNames.length > 3
+        ? authorNames.slice(0, 3).join(", ") + " et al."
+        : authorNames.join(", ");
+      const firstAuthorKey = creators.length
+        ? normalizeTitleKey(creators[0].lastName || creators[0].name || "")
+        : "";
+
+      const biblio = w.biblio || {};
+      const pages = w.pages
+        ? String(w.pages).trim()
+        : (biblio.first_page
+          ? (biblio.last_page && biblio.last_page !== biblio.first_page
+            ? String(biblio.first_page) + "-" + String(biblio.last_page)
+            : String(biblio.first_page))
+          : "");
+      const year = w.publication_year
+        ? String(w.publication_year)
+        : String(w.year || extractYearNum(w.publication_date || w.date) || "");
+      const publicationDate = String(w.publication_date || w.date || "").slice(0, 10);
+
+      const bestOa = w.best_oa_location || null;
+      const rawOaUrl = safeHttpUrl(w.open_access && w.open_access.oa_url) || safeHttpUrl(w.oaUrl);
+      const directPdfUrl = safeHttpUrl(bestOa && bestOa.pdf_url)
+        || safeHttpUrl(primaryLoc && primaryLoc.pdf_url)
+        || safeHttpUrl(w.oaPdfUrl)
+        || (isLikelyDirectPdfUrl(rawOaUrl) ? rawOaUrl : "");
+      const oaLandingUrl = rawOaUrl || safeHttpUrl(bestOa && bestOa.landing_page_url);
+      const oaStatus = String((w.open_access && w.open_access.oa_status) || w.oaStatus || "").toLowerCase();
+      const isOa = Boolean((w.open_access && w.open_access.is_oa) || directPdfUrl || oaLandingUrl);
+
+      const openAlexId = normalizeOpenAlexWorkId(w.openAlexId || w.id);
+      const openAlexUrl = openAlexId ? "https://openalex.org/" + openAlexId : safeHttpUrl(w.id);
+      const landingUrl = safeHttpUrl(primaryLoc && primaryLoc.landing_page_url)
+        || safeHttpUrl(w.url)
+        || (doi ? "https://doi.org/" + doi : openAlexUrl);
+
+      const apaCheck = toApa7SentenceCase(rawTitle, { extraProperNouns: o.extraProperNouns });
+      const abstractText = typeof w.abstractText === "string"
+        ? w.abstractText.trim()
+        : reconstructOpenAlexAbstract(w.abstract_inverted_index);
+      const citedByCount = typeof w.cited_by_count === "number"
+        ? w.cited_by_count
+        : (typeof w.citedByCount === "number" ? w.citedByCount : 0);
+
+      const isPreprintOrRepo = Boolean(
+        sourceType === "repository" ||
+        rawWorkType === "preprint" ||
+        rawWorkType === "posted-content" ||
+        isPreprintWorkCandidate(doi, venue, rawWorkType)
+      );
+      const isJournalArticle = Boolean(
+        !isPreprintOrRepo &&
+        (sourceType === "journal" || (!sourceType && venue)) &&
+        (rawWorkType === "article" || rawWorkType === "review" || !rawWorkType)
+      );
+
+      const tKey = normalizeTitleKey(rawTitle);
+      const existingItem = (doi && libByDoi.get(doi))
+        || (tKey.length >= 12 && year && libByTitleYear.get(tKey + "|" + year))
+        || (tKey.length >= 26 && libByLongTitle.get(tKey))
+        || null;
+
+      mapped.push({
+        uid: openAlexId || doi || ("oa_" + i + "_" + tKey.slice(0, 24)),
+        openAlexId,
+        openAlexUrl,
+        title: rawTitle || "Untitled work",
+        proposedApaTitle: apaCheck.proposed || rawTitle || "Untitled work",
+        titleChanged: Boolean(apaCheck.changed),
+        creators,
+        authorsLabel,
+        firstAuthorKey,
+        year,
+        publicationDate,
+        publicationTitle: venue,
+        publisher,
+        sourceType,
+        rawWorkType,
+        isJournalArticle,
+        isPreprintOrRepo,
+        volume: String(w.volume || biblio.volume || "").trim(),
+        issue: String(w.issue || biblio.issue || "").trim(),
+        pages,
+        doi,
+        url: landingUrl,
+        itemType: w.itemType || mapOpenAlexTypeToZotero(rawWorkType || "article", Boolean(venue)),
+        oaPdfUrl: directPdfUrl,
+        oaLandingUrl,
+        oaStatus,
+        isOa,
+        oaSource: directPdfUrl ? "openalex" : "",
+        citedByCount,
+        abstractText,
+        existingItem,
+        source: "openalex",
+        _dedupKey: tKey.length >= 16 ? (tKey + "|" + firstAuthorKey) : "",
+      });
+    }
+
+    if (!deduplicate) {
+      return mapped.map((item) => {
+        const copy = Object.assign({}, item);
+        delete copy._dedupKey;
+        return copy;
+      });
+    }
+
+    const scoreCandidate = (c) =>
+      (c.existingItem ? 1000 : 0) +
+      (c.isJournalArticle ? 200 : 0) +
+      (c.oaPdfUrl ? 80 : c.isOa ? 25 : 0) +
+      (c.abstractText ? 20 : 0) +
+      (c.doi ? 15 : 0) +
+      Math.min(100, c.citedByCount || 0);
+
+    const byDedup = new Map();
+    const out = [];
+    for (let i = 0; i < mapped.length; i++) {
+      const cand = mapped[i];
+      const dk = cand._dedupKey;
+      if (!dk) {
+        const clean = Object.assign({}, cand);
+        delete clean._dedupKey;
+        out.push(clean);
+        continue;
+      }
+      if (!byDedup.has(dk)) {
+        byDedup.set(dk, out.length);
+        const clean = Object.assign({}, cand);
+        delete clean._dedupKey;
+        out.push(clean);
+      } else {
+        const prevIdx = byDedup.get(dk);
+        const prev = out[prevIdx];
+        if (scoreCandidate(cand) > scoreCandidate(prev)) {
+          const clean = Object.assign({}, cand);
+          delete clean._dedupKey;
+          if (!clean.oaPdfUrl && prev.oaPdfUrl) {
+            clean.oaPdfUrl = prev.oaPdfUrl;
+            clean.oaSource = prev.oaSource || "openalex";
+          }
+          if (!clean.abstractText && prev.abstractText) {
+            clean.abstractText = prev.abstractText;
+          }
+          out[prevIdx] = clean;
+        }
+      }
+    }
+    return out;
+  }
+
+  function extractFrontierSeedsFromObjectives(objectives) {
+    const list = Array.isArray(objectives) ? objectives : [];
+    const NOISE = new Set([
+      "and", "the", "for", "with", "from", "into", "that", "this", "how", "what", "why",
+      "when", "where", "who", "which", "does", "shape", "shapes", "inform", "informs",
+      "explore", "explores", "examine", "examines", "describe", "describes", "construct",
+      "study", "research", "objective", "rq", "mrq", "sq1", "sq2", "sq3", "sq4", "sq5", "sq6",
+      "lens", "lenses", "theory", "framework", "among", "across", "between", "within", "towards",
+      "toward", "role", "analysis", "perspective", "perspectives", "investigation", "understanding",
+    ]);
+    const seeds = [];
+    const seenQueries = new Set();
+
+    for (let i = 0; i < list.length; i++) {
+      const obj = list[i];
+      if (!obj || typeof obj !== "object" || obj.archived) continue;
+      const rawName = String(obj.name || obj.title || "").trim();
+      const rawText = String(obj.objective || obj.description || "").trim();
+      const lenses = Array.isArray(obj.lensEntries) ? obj.lensEntries : [];
+
+      // Strip parenthetical author-year citations such as "(Newman 2019 + ...)"
+      const cleanName = rawName.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+      const lensTerms = lenses
+        .slice(0, 2)
+        .map((l) => String((l && l.name) || l || "").replace(/\([^)]*\)/g, " ").trim())
+        .filter(Boolean);
+
+      const sourcePhrase = [cleanName, lensTerms.join(" "), cleanName ? "" : rawText].filter(Boolean).join(" ");
+      const rawTokens = sourcePhrase
+        .replace(/[^\p{L}\p{N}\s-]+/gu, " ")
+        .split(/\s+/)
+        .filter(Boolean);
+
+      const picked = [];
+      const pickedLow = new Set();
+      for (let t = 0; t < rawTokens.length; t++) {
+        const tok = rawTokens[t].replace(/^-+|-+$/g, "");
+        const low = tok.toLowerCase();
+        if (tok.length < 3 || /^\d+$/.test(tok) || NOISE.has(low) || pickedLow.has(low)) continue;
+        pickedLow.add(low);
+        picked.push(tok);
+        if (picked.length >= 5) break;
+      }
+      if (!picked.length) continue;
+      const query = picked.join(" ");
+      const qLow = query.toLowerCase();
+      if (seenQueries.has(qLow)) continue;
+      seenQueries.add(qLow);
+      const shortLabel = (cleanName || picked.slice(0, 3).join(" ")).slice(0, 34).trim();
+      seeds.push({
+        id: String(obj.id || "seed_" + i),
+        label: shortLabel || query,
+        query,
+        studyTag: String(obj.studyTag || "").trim(),
+        color: String(obj.color || "").trim(),
+      });
+      if (seeds.length >= 6) break;
+    }
+    return seeds;
   }
 
   function formatFrontierDigestMD(arrivals, opts) {
@@ -898,24 +1310,33 @@
     }
     for (let i = 0; i < list.length; i++) {
       const w = list[i] || {};
-      const title = String(w.title || w.display_name || "Untitled work").replace(/\s+/g, " ").trim();
-      const authors = Array.isArray(w.authorships)
-        ? w.authorships.slice(0, 3).map((a) => a && a.author && a.author.display_name).filter(Boolean).join(", ")
-        : String(w.authors || "");
+      const rawTitle = String(w.proposedApaTitle || w.title || w.display_name || "Untitled work").replace(/\s+/g, " ").trim();
+      const authors = w.authorsLabel
+        ? String(w.authorsLabel)
+        : (Array.isArray(w.authorships)
+          ? w.authorships.slice(0, 3).map((a) => a && a.author && a.author.display_name).filter(Boolean).join(", ")
+          : String(w.authors || ""));
       const yr = String(w.publication_year || w.year || "");
-      const venue = w.primary_location && w.primary_location.source
-        ? String(w.primary_location.source.display_name || "")
-        : String(w.publicationTitle || "");
+      const venue = w.publicationTitle
+        ? String(w.publicationTitle)
+        : (w.primary_location && w.primary_location.source
+          ? String(w.primary_location.source.display_name || "")
+          : String(w.venue || ""));
       const doi = normalizeDoi(w.doi);
-      const oaUrl = (w.open_access && w.open_access.oa_url) || w.oaUrl || "";
-      const cites = typeof w.cited_by_count === "number" ? w.cited_by_count : null;
+      const oaUrl = w.oaPdfUrl || (w.open_access && w.open_access.oa_url) || w.oaLandingUrl || w.oaUrl || "";
+      const cites = typeof w.cited_by_count === "number"
+        ? w.cited_by_count
+        : (typeof w.citedByCount === "number" ? w.citedByCount : null);
       const meta = [authors, yr ? "(" + yr + ")" : "", venue, cites !== null ? (cites + " cites") : ""].filter(Boolean).join(" · ");
-      lines.push("- [ ] **" + title + "**");
+      lines.push("- [ ] **" + rawTitle + "**");
       if (meta) lines.push("  - " + meta);
       const links = [];
       if (doi) links.push("[DOI](https://doi.org/" + doi + ")");
       if (oaUrl) links.push("[OA PDF](" + oaUrl + ")");
       if (links.length) lines.push("  - " + links.join(" · "));
+      if (o.includeAbstracts && w.abstractText) {
+        lines.push("  - _Abstract:_ " + String(w.abstractText).slice(0, 420) + (w.abstractText.length > 420 ? "…" : ""));
+      }
     }
     return lines.join("\n") + "\n";
   }
@@ -1296,21 +1717,45 @@
     const linkDcRelation = o.linkDcRelation !== false;
     const normDoi = normalizeDoi(cand.doi);
     const oaPdfUrl = safeHttpUrl(cand.oaPdfUrl);
+    const rawTitle = String(cand.title || "").trim();
+    const finalTitle = o.applyApa7Title === true && rawTitle
+      ? (toApa7SentenceCase(rawTitle, { extraProperNouns: o.extraProperNouns }).proposed || rawTitle)
+      : rawTitle;
+    const abstractStr = String(cand.abstractText || cand.abstractNote || "").trim();
+    const isFrontier = o.via === "living-frontier";
+    const extraLines = [
+      (isFrontier ? "Imported-via: Library Sentinel Living Frontier (" : "Chased-via: Library Sentinel (") +
+        String(cand.source || "metadata") +
+        ")",
+    ];
+    const oaWorkId = normalizeOpenAlexWorkId(cand.openAlexId || cand.id);
+    if (oaWorkId) extraLines.push("OpenAlex-ID: " + oaWorkId);
+    const fields = {
+      title: finalTitle,
+      date: String(cand.publicationDate || cand.year || "").trim(),
+      publicationTitle: String(cand.publicationTitle || "").trim(),
+      volume: String(cand.volume || "").trim(),
+      issue: String(cand.issue || "").trim(),
+      pages: String(cand.pages || "").trim(),
+      DOI: normDoi,
+      url: safeHttpUrl(cand.url) || (normDoi ? "https://doi.org/" + normDoi : ""),
+      extra: extraLines.join("\n"),
+    };
+    if (cand.publisher) fields.publisher = String(cand.publisher).trim();
+    if (abstractStr) fields.abstractNote = abstractStr;
+    const baseTag = isFrontier ? "#living-frontier" : "#library-sentinel-chased";
+    const tagSet = new Set([baseTag]);
+    if (Array.isArray(o.extraTags)) {
+      for (let i = 0; i < o.extraTags.length; i++) {
+        const t = String(o.extraTags[i] || "").trim();
+        if (t) tagSet.add(t);
+      }
+    }
     return {
       itemType: String(cand.itemType || "journalArticle"),
-      fields: {
-        title: String(cand.title || "").trim(),
-        date: String(cand.year || "").trim(),
-        publicationTitle: String(cand.publicationTitle || "").trim(),
-        volume: String(cand.volume || "").trim(),
-        issue: String(cand.issue || "").trim(),
-        pages: String(cand.pages || "").trim(),
-        DOI: normDoi,
-        url: safeHttpUrl(cand.url) || (normDoi ? "https://doi.org/" + normDoi : ""),
-        extra: "Chased-via: Library Sentinel (" + String(cand.source || "metadata") + ")",
-      },
+      fields,
       creators: Array.isArray(cand.creators) ? cand.creators.slice() : [],
-      tags: ["#library-sentinel-chased"],
+      tags: Array.from(tagSet),
       oaPdfUrl,
       oaSource: oaPdfUrl ? String(cand.oaSource || cand.source || "") : "",
       dcRelationTargets: (linkDcRelation && citingItemUri) ? [citingItemUri] : [],
@@ -1953,7 +2398,12 @@
     parsePublishedUpgradeCandidate,
     planPreprintUpgradeMerge,
     auditLibraryHygiene,
+    normalizeOpenAlexWorkId,
+    reconstructOpenAlexAbstract,
     buildOpenAlexFrontierUrl,
+    buildOpenAlexResolveWorkUrl,
+    normalizeFrontierResults,
+    extractFrontierSeedsFromObjectives,
     formatFrontierDigestMD,
     formatHygieneReportMD,
     parseSelectedReferenceText,

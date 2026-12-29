@@ -306,6 +306,11 @@
   flex-direction: column;
   gap: 8px;
   overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
+  max-width: 100%;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(139, 92, 246, 0.55) transparent;
 }
 
 .zls-card {
@@ -318,6 +323,10 @@
   border: 1px solid color-mix(in srgb, var(--zls-accent) 18%, var(--zls-border));
   border-left: 2.5px solid color-mix(in srgb, var(--zls-accent) 65%, var(--zls-border));
   box-shadow: var(--zls-bezel-inset);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
 }
 
 .zls-diff-old {
@@ -491,4 +500,164 @@
   font-size: 12px;
   color: var(--zls-text);
   cursor: pointer;
+}
+
+/* ── Living Frontier Interactive Discovery Workspace ─────────────────────── */
+
+.zls-select {
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--zls-border);
+  background: var(--zls-card);
+  color: var(--zls-text);
+  font-size: 11.8px;
+  font-weight: 600;
+  max-width: 260px;
+  cursor: pointer;
+}
+
+.zls-select:focus {
+  outline: none;
+  border-color: var(--zls-accent);
+}
+
+.zls-pre-wrap {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+  overflow-x: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.3px;
+  line-height: 1.45;
+}
+
+.zls-frontier-kicker {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--zls-muted);
+}
+
+.zls-frontier-seed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: var(--zls-track-bg);
+  border: 1px solid var(--zls-border);
+}
+
+.zls-frontier-seed-pill {
+  appearance: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--zls-accent) 42%, var(--zls-border));
+  background: rgba(20, 184, 166, 0.1);
+  color: var(--zls-text);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  max-width: 260px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zls-frontier-seed-pill:hover,
+.zls-frontier-seed-pill.is-active {
+  border-color: var(--zls-accent);
+  background: rgba(20, 184, 166, 0.22);
+}
+
+.zls-frontier-seed-pill.is-forward {
+  border-color: rgba(139, 92, 246, 0.48);
+  background: rgba(124, 58, 237, 0.13);
+}
+
+.zls-frontier-seed-pill.is-forward:hover {
+  border-color: rgba(167, 139, 250, 0.85);
+  background: rgba(124, 58, 237, 0.24);
+}
+
+.zls-frontier-cites-chip {
+  appearance: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--zls-text);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.zls-frontier-dest-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--zls-track-bg);
+  border: 1px solid color-mix(in srgb, var(--zls-accent) 28%, var(--zls-border));
+}
+
+.zls-frontier-card.is-owned {
+  border-left-color: var(--zls-ok);
+}
+
+.zls-frontier-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.zls-frontier-cb {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--zls-accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.zls-frontier-title {
+  font-size: 13.4px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--zls-text);
+  overflow-wrap: anywhere;
+}
+
+.zls-frontier-meta {
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.zls-frontier-abstract {
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--zls-track-bg);
+  border: 1px solid var(--zls-border);
+  border-left: 2.5px solid rgba(139, 92, 246, 0.72);
+  font-size: 11.8px;
+  line-height: 1.5;
+  color: var(--zls-text);
+  overflow-wrap: anywhere;
+}
+
+.zls-chip.is-journal {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.zls-chip.is-repo {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.11);
+  color: var(--zls-warn);
 }

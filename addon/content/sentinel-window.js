@@ -44,6 +44,24 @@
     fixedIds: new Set(),
     upgrades: new Map(),
     frontierQuery: "",
+    frontierDays: 30,
+    frontierSort: "date",
+    frontierPeerReviewedOnly: false,
+    frontierOaOnly: false,
+    frontierCitesWorkId: "",
+    frontierCitesLabel: "",
+    frontierStudyTag: "",
+    frontierTargetMode: "inbox",
+    frontierAttachOaPdf: true,
+    frontierApplyApa7: true,
+    frontierLoading: false,
+    frontierImportingUid: "",
+    frontierBatchImporting: false,
+    frontierResults: [],
+    frontierSelectedUids: new Set(),
+    frontierExpandedAbstracts: new Set(),
+    frontierImportedByUid: new Map(),
+    frontierShowRawMd: false,
     frontierMd: "",
     chaserText: "",
     chaserCitingItemID: null,
@@ -282,34 +300,303 @@
     render();
   }
 
+  function getLibraryItemsForFrontierMatch() {
+    const z = getZotero();
+    if (z && z.LibrarySentinel && typeof z.LibrarySentinel.getCachedAuditItems === "function") {
+      const cached = z.LibrarySentinel.getCachedAuditItems();
+      if (Array.isArray(cached) && cached.length) return cached;
+    }
+    return [];
+  }
+
   async function runFrontierLookup() {
     const z = getZotero();
     const core = window.LibrarySentinelCore;
     if (!z || !core) return;
-    if (!state.frontierQuery.trim()) {
-      state.statusMsg = "Enter a topic or keyword query first.";
+    const cleanQ = String(state.frontierQuery || "").trim();
+    if (!cleanQ && !state.frontierCitesWorkId) {
+      state.statusMsg = "Enter a topic query, click an Active Study seed, or pick Cited By Selected Paper first.";
       render();
       return;
     }
-    state.statusMsg = "Querying OpenAlex for recent works…";
+    state.frontierLoading = true;
+    state.statusMsg = state.frontierCitesWorkId
+      ? "Querying OpenAlex for works citing " + (state.frontierCitesLabel || state.frontierCitesWorkId) + "…"
+      : "Querying OpenAlex for frontier works…";
     render();
     try {
-      const url = core.buildOpenAlexFrontierUrl(state.frontierQuery, {
-        days: 30,
-        perPage: 15,
+      const url = core.buildOpenAlexFrontierUrl(cleanQ, {
+        days: state.frontierDays,
+        sort: state.frontierSort,
+        peerReviewedOnly: Boolean(state.frontierPeerReviewedOnly),
+        oaOnly: Boolean(state.frontierOaOnly),
+        citesWorkId: state.frontierCitesWorkId || "",
+        perPage: 25,
         mailto: z.LibrarySentinel.getPref("mailto", ""),
       });
       const xhr = await z.HTTP.request("GET", url, {
         responseType: "json",
         headers: { Accept: "application/json" },
       });
-      const results = (xhr && xhr.response && Array.isArray(xhr.response.results)) ? xhr.response.results : [];
-      state.frontierMd = core.formatFrontierDigestMD(results, { query: state.frontierQuery });
-      state.statusMsg = "Fetched " + results.length + " recent OpenAlex work(s).";
+      const rawResults = (xhr && xhr.response && Array.isArray(xhr.response.results)) ? xhr.response.results : [];
+      const extraProperNouns = z.LibrarySentinel.getPref("extraProperNouns", "");
+      const normalized = typeof core.normalizeFrontierResults === "function"
+        ? core.normalizeFrontierResults(rawResults, {
+            libraryItems: getLibraryItemsForFrontierMatch(),
+            extraProperNouns,
+            deduplicate: true,
+            hideBareIssues: true,
+          })
+        : rawResults;
+      state.frontierResults = normalized;
+      state.frontierSelectedUids = new Set();
+      state.frontierExpandedAbstracts = new Set();
+      const queryDesc = [
+        cleanQ,
+        state.frontierCitesWorkId ? ("cites:" + (state.frontierCitesLabel || state.frontierCitesWorkId)) : "",
+      ].filter(Boolean).join(" · ");
+      state.frontierMd = core.formatFrontierDigestMD(normalized, {
+        query: queryDesc || "Frontier",
+        includeAbstracts: false,
+      });
+      const inLibCount = normalized.filter((c) => c && c.existingItem).length;
+      const oaCount = normalized.filter((c) => c && (c.oaPdfUrl || c.isOa)).length;
+      const suppressedCount = Math.max(0, rawResults.length - normalized.length);
+      const parts = ["Fetched " + normalized.length + " OpenAlex work(s)"];
+      if (oaCount) parts.push(oaCount + " Open-Access");
+      if (inLibCount) parts.push(inLibCount + " already in Zotero");
+      if (suppressedCount) parts.push(suppressedCount + " duplicate/paratext record(s) collapsed");
+      state.statusMsg = parts.join(" · ") + ".";
     } catch (err) {
       state.statusMsg = "OpenAlex lookup failed: " + String((err && err.message) || err);
+    } finally {
+      state.frontierLoading = false;
+      render();
     }
+  }
+
+  async function runFrontierForwardChaseFromSelected() {
+    const z = getZotero();
+    if (!z || !z.LibrarySentinel || typeof z.LibrarySentinel.getSelectedZoteroSeedItem !== "function") return;
+    const seed = z.LibrarySentinel.getSelectedZoteroSeedItem();
+    if (!seed) {
+      state.statusMsg = "Select a scholarly paper in the main Zotero window first to chase works citing it.";
+      render();
+      return;
+    }
+    state.frontierLoading = true;
+    state.statusMsg = "Resolving " + (seed.label || seed.title) + " on OpenAlex…";
     render();
+    try {
+      const resolved = await z.LibrarySentinel.resolveOpenAlexWorkForItem(seed);
+      if (!resolved || !resolved.openAlexId) {
+        state.frontierLoading = false;
+        state.statusMsg = "Could not match \"" + (seed.title || "selected item") + "\" to an OpenAlex Work ID.";
+        render();
+        return;
+      }
+      state.frontierCitesWorkId = resolved.openAlexId;
+      state.frontierCitesLabel = seed.label || resolved.title.slice(0, 36);
+      if (state.frontierDays === 14 || state.frontierDays === 30) {
+        state.frontierDays = 365;
+      }
+      await runFrontierLookup();
+    } catch (err) {
+      state.frontierLoading = false;
+      state.statusMsg = "OpenAlex Cited-By lookup failed: " + String((err && err.message) || err);
+      render();
+    }
+  }
+
+  function resolveFrontierTargetImportOpts() {
+    const mode = String(state.frontierTargetMode || "inbox");
+    if (mode === "inbox") {
+      return { collectionID: null, targetCollectionMode: "inbox", inboxCollectionName: "_Frontier_Inbox" };
+    }
+    if (mode === "active") {
+      return { collectionID: state.collectionID || null, targetCollectionMode: "active" };
+    }
+    if (mode === "root") {
+      return { collectionID: null, targetCollectionMode: "root" };
+    }
+    if (mode.indexOf("col:") === 0) {
+      const cid = Number(mode.slice(4));
+      return { collectionID: Number.isFinite(cid) && cid > 0 ? cid : null, targetCollectionMode: "custom" };
+    }
+    return { collectionID: null, targetCollectionMode: "inbox", inboxCollectionName: "_Frontier_Inbox" };
+  }
+
+  async function importSingleFrontierWork(cand, silentRender) {
+    const z = getZotero();
+    if (!z || !z.LibrarySentinel || !cand) return null;
+    if (!silentRender) {
+      state.frontierImportingUid = cand.uid;
+      state.statusMsg = "Importing \"" + (cand.proposedApaTitle || cand.title).slice(0, 56) + "\" into Zotero…";
+      render();
+    }
+    try {
+      const targetOpts = resolveFrontierTargetImportOpts();
+      const extraTags = [];
+      if (state.frontierStudyTag) extraTags.push(state.frontierStudyTag);
+      const res = await z.LibrarySentinel.importChasedReference(cand, {
+        collectionID: targetOpts.collectionID,
+        targetCollectionMode: targetOpts.targetCollectionMode,
+        inboxCollectionName: targetOpts.inboxCollectionName,
+        via: "living-frontier",
+        applyApa7Title: Boolean(state.frontierApplyApa7),
+        attachOaPdf: Boolean(state.frontierAttachOaPdf),
+        linkDcRelation: false,
+        extraTags,
+      });
+      if (res && res.ok) {
+        const rec = {
+          itemID: res.itemID,
+          itemKey: res.itemKey || "",
+          attachmentID: res.attachmentID || null,
+          attachedPdf: Boolean(res.attachedPdf),
+          collectionName: res.collectionName || (targetOpts.targetCollectionMode === "root" ? "My Library" : state.scopeLabel || "My Library"),
+        };
+        state.frontierImportedByUid.set(cand.uid, rec);
+        state.frontierSelectedUids.delete(cand.uid);
+        if (res.itemKey && res.itemID) {
+          state.itemIdByKey.set(String(res.itemKey), res.itemID);
+        }
+        if (!silentRender) {
+          const notes = ["Imported into " + rec.collectionName];
+          if (rec.attachedPdf) notes.push("OA PDF attached");
+          else if (res.pdfError) notes.push("metadata + abstract saved (OA PDF unavailable)");
+          else notes.push("metadata + abstract saved");
+          state.statusMsg = notes.join(" · ") + ".";
+        }
+        return rec;
+      } else if (!silentRender) {
+        state.statusMsg = "Import failed: " + ((res && res.error) || "unknown error");
+      }
+    } catch (err) {
+      if (!silentRender) {
+        state.statusMsg = "Import failed: " + String((err && err.message) || err);
+      }
+    } finally {
+      if (!silentRender) {
+        state.frontierImportingUid = "";
+        render();
+      }
+    }
+    return null;
+  }
+
+  async function importSelectedFrontierWorks() {
+    const selected = state.frontierResults.filter(
+      (c) => c && state.frontierSelectedUids.has(c.uid) && !c.existingItem && !state.frontierImportedByUid.has(c.uid)
+    );
+    if (!selected.length) return;
+    state.frontierBatchImporting = true;
+    let importedCount = 0;
+    let pdfCount = 0;
+    let lastDest = "_Frontier_Inbox";
+    render();
+    try {
+      for (let i = 0; i < selected.length; i++) {
+        state.statusMsg = "Batch-importing " + (i + 1) + " of " + selected.length + " into Zotero…";
+        render();
+        const rec = await importSingleFrontierWork(selected[i], true);
+        if (rec) {
+          importedCount += 1;
+          if (rec.attachedPdf) pdfCount += 1;
+          if (rec.collectionName) lastDest = rec.collectionName;
+        }
+      }
+      state.statusMsg =
+        "Imported " +
+        importedCount +
+        " frontier work(s) into " +
+        lastDest +
+        (pdfCount ? " (" + pdfCount + " Open-Access PDF" + (pdfCount === 1 ? "" : "s") + " attached)." : ".");
+    } finally {
+      state.frontierBatchImporting = false;
+      state.frontierImportingUid = "";
+      render();
+    }
+  }
+
+  function copyStringSafeZls(str) {
+    const val = String(str || "");
+    if (!val) return false;
+    try {
+      const ch = Components?.classes?.["@mozilla.org/widget/clipboardhelper;1"]?.getService(Components.interfaces.nsIClipboardHelper);
+      if (ch) {
+        ch.copyString(val);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(val);
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function openExternalUrlZls(url) {
+    const u = String(url || "").trim();
+    if (!/^https?:\/\//i.test(u)) return;
+    const z = getZotero();
+    try {
+      if (z && typeof z.launchURL === "function") {
+        z.launchURL(u);
+        return;
+      }
+    } catch (_) {}
+    try {
+      window.open(u, "_blank", "noopener");
+    } catch (_) {}
+  }
+
+  async function stageFrontierWorkInShareKit(cand) {
+    const z = getZotero();
+    const stageFn = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.stageAssetsInShareKit;
+    if (typeof stageFn !== "function") {
+      state.statusMsg = "Install or enable Taxonomy Triage to stage Frontier briefs into the Share Kit Cart.";
+      render();
+      return;
+    }
+    const title = cand.proposedApaTitle || cand.title || "Frontier Work";
+    const lines = [
+      "# " + title,
+      "",
+      "- **Authors:** " + (cand.authorsLabel || "Unknown"),
+      "- **Year:** " + (cand.publicationDate || cand.year || "n.d."),
+      "- **Venue:** " + (cand.publicationTitle || "Preprint / Working Paper"),
+      cand.doi ? "- **DOI:** https://doi.org/" + cand.doi : "",
+      cand.oaPdfUrl ? "- **Open-Access PDF:** " + cand.oaPdfUrl : (cand.url ? "- **URL:** " + cand.url : ""),
+      "- **Citations (OpenAlex):** " + (cand.citedByCount || 0),
+      "",
+      "## Abstract",
+      "",
+      cand.abstractText || "_No abstract indexed on OpenAlex._",
+      "",
+    ].filter((l) => l !== null);
+    try {
+      await stageFn(
+        [
+          {
+            id: "frontier_" + (cand.openAlexId || cand.uid),
+            title: "Frontier Brief: " + title.slice(0, 64),
+            fileName: "Frontier_" + (cand.openAlexId || "Brief") + ".md",
+            ext: ".md",
+            content: lines.join("\n"),
+            tags: ["#living-frontier"],
+          },
+        ],
+        { parentWin: window, openShareTab: false }
+      );
+      state.statusMsg = "Staged \"" + title.slice(0, 48) + "\" brief into Colleague Share Kit Cart.";
+      render();
+    } catch (e) {
+      state.statusMsg = "Could not stage brief: " + String((e && e.message) || e);
+      render();
+    }
   }
 
   async function saveFrontierNote() {
@@ -864,11 +1151,94 @@
     }
 
     if (state.tab === "frontier") {
-      const card = el(doc, "div", "zls-card");
-      card.appendChild(el(doc, "div", "zls-sub", "Opt-in OpenAlex recent-works query (nothing runs automatically)."));
-      const row = el(doc, "div", "zls-row");
+      const z = getZotero();
+      const sentApi = z && z.LibrarySentinel ? z.LibrarySentinel : null;
+      const studySeedInfo = sentApi && typeof sentApi.getActiveStudyFrontierSeeds === "function"
+        ? sentApi.getActiveStudyFrontierSeeds()
+        : { studyName: "", seeds: [] };
+      const selectedSeedItem = sentApi && typeof sentApi.getSelectedZoteroSeedItem === "function"
+        ? sentApi.getSelectedZoteroSeedItem()
+        : null;
+      const editableCols = sentApi && typeof sentApi.listEditableCollections === "function"
+        ? sentApi.listEditableCollections()
+        : [];
+      const hasTriage = Boolean(z && z.TaxonomyTriage && z.TaxonomyTriage.api);
+
+      const ctrlCard = el(doc, "div", "zls-card zls-frontier-ctrl");
+      const topNote = el(doc, "div", "zls-frontier-head-row");
+      topNote.appendChild(
+        el(
+          doc,
+          "div",
+          "zls-sub",
+          "Opt-in OpenAlex discovery — preview reconstructed abstracts, filter out repository spam, and import straight into _Frontier_Inbox with Open-Access PDFs and APA 7 sentence-case titles."
+        )
+      );
+      ctrlCard.appendChild(topNote);
+
+      // 1. Active Study Objective Seeds & Selected Zotero Paper Forward-Citation Snowballing
+      if ((studySeedInfo.seeds && studySeedInfo.seeds.length) || selectedSeedItem || state.frontierCitesWorkId) {
+        const seedRow = el(doc, "div", "zls-frontier-seed-row");
+        if (studySeedInfo.seeds && studySeedInfo.seeds.length) {
+          seedRow.appendChild(el(doc, "span", "zls-frontier-kicker", "STUDY SEEDS:"));
+          for (let si = 0; si < studySeedInfo.seeds.length; si++) {
+            const sd = studySeedInfo.seeds[si];
+            const isSeedActive = String(state.frontierQuery || "").trim().toLowerCase() === sd.query.toLowerCase();
+            const sBtn = el(doc, "button", "zls-frontier-seed-pill" + (isSeedActive ? " is-active" : ""), "🎯 " + sd.label);
+            sBtn.setAttribute("type", "button");
+            sBtn.setAttribute("title", "Query OpenAlex for study objective: " + sd.query);
+            sBtn.addEventListener("click", () => {
+              state.frontierQuery = sd.query;
+              state.frontierStudyTag = sd.studyTag || "";
+              runFrontierLookup();
+            });
+            seedRow.appendChild(sBtn);
+          }
+        }
+        if (selectedSeedItem) {
+          const fwBtn = el(
+            doc,
+            "button",
+            "zls-frontier-seed-pill is-forward",
+            "🔗 Cited By: " + selectedSeedItem.label
+          );
+          fwBtn.setAttribute("type", "button");
+          fwBtn.setAttribute(
+            "title",
+            "Forward Citation Chase — find works on OpenAlex that cite \"" + selectedSeedItem.title + "\""
+          );
+          fwBtn.addEventListener("click", runFrontierForwardChaseFromSelected);
+          seedRow.appendChild(fwBtn);
+        }
+        if (state.frontierCitesWorkId) {
+          const activeCiteChip = el(
+            doc,
+            "button",
+            "zls-frontier-cites-chip",
+            "Citing: " + (state.frontierCitesLabel || state.frontierCitesWorkId) + " ✕"
+          );
+          activeCiteChip.setAttribute("type", "button");
+          activeCiteChip.setAttribute("title", "Click to clear forward Cited-By filter");
+          activeCiteChip.addEventListener("click", () => {
+            state.frontierCitesWorkId = "";
+            state.frontierCitesLabel = "";
+            if (String(state.frontierQuery || "").trim()) runFrontierLookup();
+            else render();
+          });
+          seedRow.appendChild(activeCiteChip);
+        }
+        ctrlCard.appendChild(seedRow);
+      }
+
+      // 2. Main Search Input + Window + Sort + Signal Filter Pills
+      const qRow = el(doc, "div", "zls-row zls-frontier-query-row");
       const inp = el(doc, "input", "zls-input");
-      inp.setAttribute("placeholder", "e.g., NFT authenticity OR digital provenance");
+      inp.setAttribute(
+        "placeholder",
+        state.frontierCitesWorkId
+          ? "Optional keyword filter within citing papers…"
+          : "Topic or keywords, e.g., NFT authenticity OR digital provenance"
+      );
       inp.value = state.frontierQuery;
       inp.addEventListener("input", () => { state.frontierQuery = inp.value; });
       inp.addEventListener("keydown", (ev) => {
@@ -877,27 +1247,366 @@
           runFrontierLookup();
         }
       });
-      const go = el(doc, "button", "zls-btn is-primary", "Fetch Digest (OpenAlex)");
+      qRow.appendChild(inp);
+
+      const daysSel = el(doc, "select", "zls-select");
+      daysSel.setAttribute("title", "Publication date window");
+      const dayOpts = [
+        [14, "Last 14 days"],
+        [30, "Last 30 days"],
+        [90, "Last 90 days"],
+        [365, "Last 1 year"],
+        [0, "All time"],
+      ];
+      for (let di = 0; di < dayOpts.length; di++) {
+        const opt = el(doc, "option", "", dayOpts[di][1]);
+        opt.setAttribute("value", String(dayOpts[di][0]));
+        if (Number(state.frontierDays) === dayOpts[di][0]) opt.selected = true;
+        daysSel.appendChild(opt);
+      }
+      daysSel.addEventListener("change", () => {
+        state.frontierDays = Number(daysSel.value);
+        if (state.frontierResults.length || state.frontierCitesWorkId) runFrontierLookup();
+      });
+      qRow.appendChild(daysSel);
+
+      const sortSel = el(doc, "select", "zls-select");
+      sortSel.setAttribute("title", "OpenAlex result sort order");
+      const sortOpts = [
+        ["date", "Sort: Newest"],
+        ["cited", "Sort: Most Cited"],
+        ["relevance", "Sort: Relevance"],
+      ];
+      for (let si = 0; si < sortOpts.length; si++) {
+        const opt = el(doc, "option", "", sortOpts[si][1]);
+        opt.setAttribute("value", sortOpts[si][0]);
+        if (state.frontierSort === sortOpts[si][0]) opt.selected = true;
+        sortSel.appendChild(opt);
+      }
+      sortSel.addEventListener("change", () => {
+        state.frontierSort = sortSel.value || "date";
+        if (state.frontierResults.length || state.frontierCitesWorkId) runFrontierLookup();
+      });
+      qRow.appendChild(sortSel);
+
+      const go = el(doc, "button", "zls-btn is-primary", state.frontierLoading ? "Searching…" : "Fetch Frontier");
+      go.disabled = state.frontierLoading;
       go.addEventListener("click", runFrontierLookup);
-      row.appendChild(inp);
-      row.appendChild(go);
-      card.appendChild(row);
-      if (state.frontierMd) {
-        const acts = el(doc, "div", "zls-row");
+      qRow.appendChild(go);
+      ctrlCard.appendChild(qRow);
+
+      // Signal Filter Bar
+      const filterRow = el(doc, "div", "zls-row zls-frontier-filter-row");
+      const prBtn = el(
+        doc,
+        "button",
+        "zls-btn zls-filter-pill" + (state.frontierPeerReviewedOnly ? " is-active" : ""),
+        (state.frontierPeerReviewedOnly ? "✓ " : "") + "Peer-Reviewed Journals Only"
+      );
+      prBtn.setAttribute("type", "button");
+      prBtn.setAttribute("title", "Exclude Zenodo/repository uploads, preprints, and non-journal records");
+      prBtn.addEventListener("click", () => {
+        state.frontierPeerReviewedOnly = !state.frontierPeerReviewedOnly;
+        if (String(state.frontierQuery || "").trim() || state.frontierCitesWorkId) runFrontierLookup();
+        else render();
+      });
+      filterRow.appendChild(prBtn);
+
+      const oaBtn = el(
+        doc,
+        "button",
+        "zls-btn zls-filter-pill" + (state.frontierOaOnly ? " is-active" : ""),
+        (state.frontierOaOnly ? "✓ " : "") + "Open-Access Only"
+      );
+      oaBtn.setAttribute("type", "button");
+      oaBtn.setAttribute("title", "Only return Open-Access works");
+      oaBtn.addEventListener("click", () => {
+        state.frontierOaOnly = !state.frontierOaOnly;
+        if (String(state.frontierQuery || "").trim() || state.frontierCitesWorkId) runFrontierLookup();
+        else render();
+      });
+      filterRow.appendChild(oaBtn);
+      ctrlCard.appendChild(filterRow);
+
+      // 3. Target Collection Routing & Batch Import Toolbar (when results are loaded)
+      if (state.frontierResults.length > 0) {
+        const destBar = el(doc, "div", "zls-frontier-dest-bar");
+        const destLeft = el(doc, "div", "zls-row");
+        destLeft.appendChild(el(doc, "span", "zls-frontier-kicker", "IMPORT TO:"));
+        const targetSel = el(doc, "select", "zls-select");
+        targetSel.setAttribute("title", "Destination Zotero collection for imported Frontier works");
+        const optInbox = el(doc, "option", "", "📥 _Frontier_Inbox (auto-create)");
+        optInbox.setAttribute("value", "inbox");
+        if (state.frontierTargetMode === "inbox") optInbox.selected = true;
+        targetSel.appendChild(optInbox);
+        if (state.collectionID) {
+          const optActive = el(doc, "option", "", "📂 Active Scope (" + (state.scopeLabel || "Collection") + ")");
+          optActive.setAttribute("value", "active");
+          if (state.frontierTargetMode === "active") optActive.selected = true;
+          targetSel.appendChild(optActive);
+        }
+        const optRoot = el(doc, "option", "", "📚 My Library (root)");
+        optRoot.setAttribute("value", "root");
+        if (state.frontierTargetMode === "root") optRoot.selected = true;
+        targetSel.appendChild(optRoot);
+        for (let ci = 0; ci < editableCols.length; ci++) {
+          const col = editableCols[ci];
+          if (String(col.name || "").toLowerCase() === "_frontier_inbox") continue;
+          const optCol = el(doc, "option", "", "📁 " + col.pathLabel);
+          const val = "col:" + col.id;
+          optCol.setAttribute("value", val);
+          if (state.frontierTargetMode === val) optCol.selected = true;
+          targetSel.appendChild(optCol);
+        }
+        targetSel.addEventListener("change", () => {
+          state.frontierTargetMode = targetSel.value || "inbox";
+        });
+        destLeft.appendChild(targetSel);
+
+        const oaLbl = el(doc, "label", "zls-check-lbl");
+        const oaCb = el(doc, "input");
+        oaCb.setAttribute("type", "checkbox");
+        oaCb.checked = Boolean(state.frontierAttachOaPdf);
+        oaCb.addEventListener("change", () => { state.frontierAttachOaPdf = oaCb.checked; });
+        oaLbl.appendChild(oaCb);
+        oaLbl.appendChild(doc.createTextNode(" Attach OA PDF"));
+        destLeft.appendChild(oaLbl);
+
+        const apaLbl = el(doc, "label", "zls-check-lbl");
+        const apaCb = el(doc, "input");
+        apaCb.setAttribute("type", "checkbox");
+        apaCb.checked = Boolean(state.frontierApplyApa7);
+        apaCb.addEventListener("change", () => { state.frontierApplyApa7 = apaCb.checked; });
+        apaLbl.appendChild(apaCb);
+        apaLbl.appendChild(doc.createTextNode(" Auto-clean APA 7 title"));
+        destLeft.appendChild(apaLbl);
+        destBar.appendChild(destLeft);
+
+        const importableUids = state.frontierResults
+          .filter((c) => c && !c.existingItem && !state.frontierImportedByUid.has(c.uid))
+          .map((c) => c.uid);
+        const selCount = importableUids.filter((u) => state.frontierSelectedUids.has(u)).length;
+
+        const actRow = el(doc, "div", "zls-row");
+        if (importableUids.length > 0) {
+          const allSel = selCount === importableUids.length && selCount > 0;
+          const toggleAllBtn = el(doc, "button", "zls-btn", allSel ? "Clear Selection" : "Select All New (" + importableUids.length + ")");
+          toggleAllBtn.addEventListener("click", () => {
+            if (allSel) {
+              state.frontierSelectedUids = new Set();
+            } else {
+              state.frontierSelectedUids = new Set(importableUids);
+            }
+            render();
+          });
+          actRow.appendChild(toggleAllBtn);
+
+          const batchImpBtn = el(
+            doc,
+            "button",
+            "zls-btn is-primary",
+            state.frontierBatchImporting
+              ? "Importing…"
+              : "+ Import Selected (" + selCount + ")"
+          );
+          batchImpBtn.disabled = selCount === 0 || state.frontierBatchImporting;
+          batchImpBtn.addEventListener("click", importSelectedFrontierWorks);
+          actRow.appendChild(batchImpBtn);
+        }
+
         const cpBtn = el(doc, "button", "zls-btn", "Copy Markdown");
         cpBtn.addEventListener("click", () => {
-          try { navigator.clipboard.writeText(state.frontierMd); } catch (_) {}
+          copyStringSafeZls(state.frontierMd);
           state.statusMsg = "Copied Frontier Digest Markdown.";
           render();
         });
-        const saveBtn = el(doc, "button", "zls-btn is-primary", "Save as Zotero Note");
+        actRow.appendChild(cpBtn);
+
+        const saveBtn = el(doc, "button", "zls-btn", "Save Digest Note");
         saveBtn.addEventListener("click", saveFrontierNote);
-        acts.appendChild(cpBtn);
-        acts.appendChild(saveBtn);
-        card.appendChild(acts);
-        card.appendChild(el(doc, "pre", "zls-card", state.frontierMd));
+        actRow.appendChild(saveBtn);
+
+        const rawToggleBtn = el(doc, "button", "zls-btn" + (state.frontierShowRawMd ? " is-active" : ""), state.frontierShowRawMd ? "▴ Hide .md" : "▾ Raw .md");
+        rawToggleBtn.addEventListener("click", () => {
+          state.frontierShowRawMd = !state.frontierShowRawMd;
+          render();
+        });
+        actRow.appendChild(rawToggleBtn);
+        destBar.appendChild(actRow);
+        ctrlCard.appendChild(destBar);
+
+        if (state.frontierShowRawMd && state.frontierMd) {
+          ctrlCard.appendChild(el(doc, "pre", "zls-card zls-pre-wrap", state.frontierMd));
+        }
       }
-      list.appendChild(card);
+      list.appendChild(ctrlCard);
+
+      // 4. Interactive Candidate Cards
+      for (let i = 0; i < state.frontierResults.length; i++) {
+        const cand = state.frontierResults[i];
+        if (!cand) continue;
+        const importedRec = state.frontierImportedByUid.get(cand.uid) || null;
+        const existingRec = cand.existingItem || null;
+        const isOwned = Boolean(importedRec || existingRec);
+        const isChecked = state.frontierSelectedUids.has(cand.uid);
+        const isAbsOpen = state.frontierExpandedAbstracts.has(cand.uid);
+        const displayTitle = state.frontierApplyApa7 ? (cand.proposedApaTitle || cand.title) : cand.title;
+
+        const cCard = el(doc, "div", "zls-card zls-frontier-card" + (isOwned ? " is-owned" : ""));
+        const headRow = el(doc, "div", "zls-frontier-card-head");
+
+        if (!isOwned) {
+          const cb = el(doc, "input", "zls-frontier-cb");
+          cb.setAttribute("type", "checkbox");
+          cb.checked = isChecked;
+          cb.setAttribute("title", "Select for batch Zotero import");
+          cb.addEventListener("change", () => {
+            if (cb.checked) state.frontierSelectedUids.add(cand.uid);
+            else state.frontierSelectedUids.delete(cand.uid);
+            render();
+          });
+          headRow.appendChild(cb);
+        }
+
+        const badges = el(doc, "div", "zls-row zls-frontier-badges");
+        if (importedRec) {
+          badges.appendChild(
+            el(
+              doc,
+              "span",
+              "zls-chip is-oa",
+              "✓ Imported → " + (importedRec.collectionName || "Zotero") + (importedRec.attachedPdf ? " · PDF" : "")
+            )
+          );
+        } else if (existingRec) {
+          badges.appendChild(
+            el(
+              doc,
+              "span",
+              "zls-chip is-oa",
+              "✓ In Library" + (existingRec.citekey ? " (@" + existingRec.citekey + ")" : "")
+            )
+          );
+        }
+        badges.appendChild(
+          el(
+            doc,
+            "span",
+            "zls-chip " + (cand.isJournalArticle ? "is-journal" : "is-repo"),
+            cand.isJournalArticle ? "Journal" : (cand.isPreprintOrRepo ? "Preprint / Repo" : "Work")
+          )
+        );
+        if (cand.oaPdfUrl) {
+          badges.appendChild(el(doc, "span", "zls-chip is-oa", "OA PDF Ready"));
+        } else if (cand.isOa) {
+          badges.appendChild(el(doc, "span", "zls-chip is-meta", "OA Landing Page"));
+        } else {
+          badges.appendChild(el(doc, "span", "zls-chip is-meta", "Metadata" + (cand.abstractText ? " + Abstract" : "")));
+        }
+        if (cand.citedByCount > 0) {
+          badges.appendChild(el(doc, "span", "zls-chip", "★ " + cand.citedByCount + " cite" + (cand.citedByCount === 1 ? "" : "s")));
+        }
+        if (state.frontierApplyApa7 && cand.titleChanged) {
+          badges.appendChild(el(doc, "span", "zls-chip is-meta", "APA 7 cleaned"));
+        }
+        headRow.appendChild(badges);
+        cCard.appendChild(headRow);
+
+        cCard.appendChild(el(doc, "div", "zls-frontier-title", displayTitle));
+        const metaParts = [
+          cand.authorsLabel,
+          cand.publicationDate || cand.year,
+          cand.publicationTitle,
+          [cand.volume, cand.issue ? "(" + cand.issue + ")" : "", cand.pages ? ": " + cand.pages : ""].filter(Boolean).join(""),
+        ].filter(Boolean);
+        if (metaParts.length) {
+          cCard.appendChild(el(doc, "div", "zls-sub zls-frontier-meta", metaParts.join(" · ")));
+        }
+
+        if (isAbsOpen && cand.abstractText) {
+          cCard.appendChild(el(doc, "div", "zls-frontier-abstract", cand.abstractText));
+        }
+
+        const cActs = el(doc, "div", "zls-row zls-frontier-acts");
+        if (!isOwned) {
+          const isImpThis = state.frontierImportingUid === cand.uid;
+          const impBtn = el(doc, "button", "zls-btn is-primary", isImpThis ? "Importing…" : "+ Import to Zotero");
+          impBtn.disabled = isImpThis || state.frontierBatchImporting;
+          impBtn.addEventListener("click", () => importSingleFrontierWork(cand, false));
+          cActs.appendChild(impBtn);
+        } else {
+          const resolvedItemID = (importedRec && importedRec.itemID) || getItemId(existingRec);
+          const hasPdfReady = Boolean((importedRec && importedRec.attachedPdf) || (existingRec && existingRec.hasPdf));
+          if (resolvedItemID) {
+            const selBtn = el(doc, "button", "zls-btn is-primary", "Select in Zotero");
+            selBtn.addEventListener("click", () => selectInZotero(resolvedItemID));
+            cActs.appendChild(selBtn);
+            if (hasPdfReady && sentApi && typeof sentApi.openItemPdfInReader === "function") {
+              const pdfBtn = el(doc, "button", "zls-btn", "Open PDF");
+              pdfBtn.addEventListener("click", () => sentApi.openItemPdfInReader(resolvedItemID, importedRec && importedRec.attachmentID));
+              cActs.appendChild(pdfBtn);
+            }
+            if (hasPdfReady && hasTriage && sentApi && typeof sentApi.openItemInTaxonomyTriage === "function") {
+              const triBtn = el(doc, "button", "zls-btn", "🧠 Triage PDF");
+              triBtn.setAttribute("title", "Open this paper in Taxonomy Triage");
+              triBtn.addEventListener("click", () => sentApi.openItemInTaxonomyTriage(resolvedItemID));
+              cActs.appendChild(triBtn);
+            }
+          }
+        }
+
+        if (cand.abstractText) {
+          const absBtn = el(doc, "button", "zls-btn", isAbsOpen ? "▴ Hide Abstract" : "▾ Abstract");
+          absBtn.addEventListener("click", () => {
+            if (isAbsOpen) state.frontierExpandedAbstracts.delete(cand.uid);
+            else state.frontierExpandedAbstracts.add(cand.uid);
+            render();
+          });
+          cActs.appendChild(absBtn);
+        }
+
+        if (cand.openAlexId && cand.citedByCount > 0) {
+          const citeByBtn = el(doc, "button", "zls-btn", "🔗 Cited By (" + cand.citedByCount + ")");
+          citeByBtn.setAttribute("title", "Snowball forward: fetch OpenAlex papers citing this work");
+          citeByBtn.addEventListener("click", () => {
+            state.frontierCitesWorkId = cand.openAlexId;
+            state.frontierCitesLabel = (cand.authorsLabel ? cand.authorsLabel.split(",")[0] : displayTitle.slice(0, 24)) + (cand.year ? " (" + cand.year + ")" : "");
+            state.frontierQuery = "";
+            if (state.frontierDays === 14 || state.frontierDays === 30) state.frontierDays = 365;
+            runFrontierLookup();
+          });
+          cActs.appendChild(citeByBtn);
+        }
+
+        if (hasTriage) {
+          const cartBtn = el(doc, "button", "zls-btn", "+ Share Kit");
+          cartBtn.setAttribute("title", "Stage citation & abstract brief in Colleague Share Kit Cart");
+          cartBtn.addEventListener("click", () => stageFrontierWorkInShareKit(cand));
+          cActs.appendChild(cartBtn);
+        }
+
+        if (cand.doi) {
+          const cpDoiBtn = el(doc, "button", "zls-btn", "Copy DOI");
+          cpDoiBtn.addEventListener("click", () => {
+            copyStringSafeZls(cand.doi);
+            state.statusMsg = "Copied DOI: " + cand.doi;
+            render();
+          });
+          cActs.appendChild(cpDoiBtn);
+        }
+
+        const extUrl = cand.oaPdfUrl || cand.oaLandingUrl || cand.url || (cand.doi ? "https://doi.org/" + cand.doi : "");
+        if (extUrl) {
+          const webBtn = el(doc, "button", "zls-btn", cand.oaPdfUrl ? "↗ OA PDF" : "↗ Web");
+          webBtn.setAttribute("title", extUrl);
+          webBtn.addEventListener("click", () => openExternalUrlZls(extUrl));
+          cActs.appendChild(webBtn);
+        }
+
+        cCard.appendChild(cActs);
+        list.appendChild(cCard);
+      }
+
       root.appendChild(list);
       return;
     }

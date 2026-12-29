@@ -8,7 +8,7 @@
 
   const PREF_PREFIX = "extensions.zotero.library-sentinel.";
   const PLUGIN_ID = "zotero-library-sentinel";
-  const DEFAULT_VERSION = "1.3.4";
+  const DEFAULT_VERSION = "1.3.5";
   const XHTML_NS = "http://www.w3.org/1999/xhtml";
   const MENU_CLASS = "zls-injected-menu";
   const PANE_SECTION_ID = "library-sentinel-pane";
@@ -1021,7 +1021,45 @@
     const plan = core.planZoteroImportItem(candidate, {
       citingItemUri,
       linkDcRelation: o.linkDcRelation !== false,
+      via: o.via || "",
+      applyApa7Title: o.applyApa7Title === true,
+      extraProperNouns: getPref("extraProperNouns", ""),
+      extraTags: Array.isArray(o.extraTags) ? o.extraTags : [],
     });
+
+    // Secondary Unpaywall OA-PDF lookup when OpenAlex/Crossref lacked a direct PDF link
+    if (o.attachOaPdf !== false && !plan.oaPdfUrl && plan.fields && plan.fields.DOI) {
+      const mailto = getPref("mailto", "");
+      const upUrl = mailto ? core.buildUnpaywallLookupUrl(plan.fields.DOI, mailto) : "";
+      if (upUrl) {
+        try {
+          const xhr = await Zotero.HTTP.request("GET", upUrl, {
+            responseType: "json",
+            headers: { Accept: "application/json" },
+          });
+          const upPdf = core.extractUnpaywallPdfUrl(xhr && xhr.response ? xhr.response : null);
+          if (upPdf) {
+            plan.oaPdfUrl = upPdf;
+            plan.oaSource = "unpaywall";
+          }
+        } catch (_) {}
+      }
+    }
+
+    let resolvedCollectionID = o.collectionID || null;
+    let resolvedCollectionName = "";
+    if (!resolvedCollectionID && o.targetCollectionMode === "inbox") {
+      const inboxRes = await ensureFrontierInboxCollection(o.inboxCollectionName || "_Frontier_Inbox", libID);
+      if (inboxRes && inboxRes.id) {
+        resolvedCollectionID = inboxRes.id;
+        resolvedCollectionName = inboxRes.name || "_Frontier_Inbox";
+      }
+    } else if (resolvedCollectionID && Zotero.Collections && typeof Zotero.Collections.get === "function") {
+      try {
+        const colObj = Zotero.Collections.get(resolvedCollectionID);
+        if (colObj && colObj.name) resolvedCollectionName = colObj.name;
+      } catch (_) {}
+    }
 
     const newItem = new Zotero.Item(plan.itemType || "journalArticle");
     newItem.libraryID = libID;
@@ -1047,8 +1085,8 @@
         try { newItem.addTag(plan.tags[i]); } catch (_) {}
       }
     }
-    if (o.collectionID && typeof newItem.addToCollection === "function") {
-      try { newItem.addToCollection(o.collectionID); } catch (_) {}
+    if (resolvedCollectionID && typeof newItem.addToCollection === "function") {
+      try { newItem.addToCollection(resolvedCollectionID); } catch (_) {}
     }
     try {
       await newItem.saveTx();
@@ -1057,16 +1095,18 @@
     }
 
     let attachedPdf = false;
+    let attachmentID = null;
     let pdfError = "";
     if (o.attachOaPdf !== false && plan.oaPdfUrl && Zotero.Attachments && typeof Zotero.Attachments.importFromURL === "function") {
       try {
-        await Zotero.Attachments.importFromURL({
+        const createdAtt = await Zotero.Attachments.importFromURL({
           url: plan.oaPdfUrl,
           parentItemID: newItem.id,
           contentType: "application/pdf",
           title: "Open-Access PDF (" + (plan.oaSource || "OA") + ")",
         });
         attachedPdf = true;
+        attachmentID = (createdAtt && createdAtt.id) || null;
       } catch (e) {
         pdfError = String((e && e.message) || e);
       }
@@ -1089,10 +1129,193 @@
       ok: true,
       itemID: newItem.id,
       itemKey: newItem.key || "",
+      collectionID: resolvedCollectionID,
+      collectionName: resolvedCollectionName,
       attachedPdf,
+      attachmentID,
       pdfError,
       linkedRelation,
     };
+  }
+
+  function listEditableCollections(libraryID) {
+    const out = [];
+    try {
+      const libID = libraryID || resolveScopeLibraryID();
+      if (!isLibraryEditable(libID, Zotero)) return out;
+      if (!Zotero.Collections || typeof Zotero.Collections.getByLibrary !== "function") return out;
+      const cols = Zotero.Collections.getByLibrary(libID, true) || [];
+      const byKey = new Map();
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        if (c && !c.deleted && c.key) byKey.set(c.key, c);
+      }
+      const buildPath = (col) => {
+        const parts = [];
+        let cur = col;
+        let guard = 0;
+        while (cur && guard++ < 12) {
+          parts.unshift(String(cur.name || ""));
+          const pk = cur.parentKey;
+          cur = pk && byKey.has(pk) ? byKey.get(pk) : null;
+        }
+        return parts.filter(Boolean).join(" / ");
+      };
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        if (!c || c.deleted || !c.id) continue;
+        out.push({
+          id: c.id,
+          key: String(c.key || ""),
+          name: String(c.name || ""),
+          pathLabel: buildPath(c) || String(c.name || ""),
+        });
+      }
+      out.sort((a, b) => a.pathLabel.localeCompare(b.pathLabel));
+    } catch (_) {}
+    return out;
+  }
+
+  async function ensureFrontierInboxCollection(inboxName, libraryID) {
+    const targetName = String(inboxName || getPref("frontierInboxCollection", "_Frontier_Inbox") || "_Frontier_Inbox").trim() || "_Frontier_Inbox";
+    const libID = libraryID || resolveScopeLibraryID();
+    if (!isLibraryEditable(libID, Zotero) || !Zotero.Collections || !Zotero.Collection) return null;
+    try {
+      const existingCols = typeof Zotero.Collections.getByLibrary === "function"
+        ? (Zotero.Collections.getByLibrary(libID, true) || [])
+        : [];
+      const targetLow = targetName.toLowerCase();
+      for (let i = 0; i < existingCols.length; i++) {
+        const c = existingCols[i];
+        if (c && !c.deleted && String(c.name || "").trim().toLowerCase() === targetLow) {
+          return { id: c.id, key: String(c.key || ""), name: String(c.name || targetName), created: false };
+        }
+      }
+      const col = new Zotero.Collection();
+      col.libraryID = libID;
+      col.name = targetName;
+      await col.saveTx();
+      return { id: col.id, key: String(col.key || ""), name: targetName, created: true };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function getActiveStudyFrontierSeeds() {
+    try {
+      if (!core || typeof core.extractFrontierSeedsFromObjectives !== "function") {
+        return { studyName: "", seeds: [] };
+      }
+      const ttApi = Zotero.TaxonomyTriage && Zotero.TaxonomyTriage.api;
+      if (!ttApi || typeof ttApi.getCommandCenterWorkspaceState !== "function") {
+        return { studyName: "", seeds: [] };
+      }
+      const ws = ttApi.getCommandCenterWorkspaceState() || {};
+      const seeds = core.extractFrontierSeedsFromObjectives(ws.objectives || []);
+      let studyName = "";
+      if (ws.activeStudyPackId && typeof ttApi.getUnifiedStudyPacks === "function") {
+        const packs = ttApi.getUnifiedStudyPacks() || [];
+        const hit = packs.find((p) => p && p.id === ws.activeStudyPackId);
+        if (hit && hit.name) studyName = String(hit.name);
+      }
+      return { studyName: studyName || (seeds.length ? "Active Study Objectives" : ""), seeds };
+    } catch (_) {
+      return { studyName: "", seeds: [] };
+    }
+  }
+
+  function getSelectedZoteroSeedItem() {
+    try {
+      const zp = Zotero.getActiveZoteroPane?.();
+      const items = (zp && typeof zp.getSelectedItems === "function" && zp.getSelectedItems()) || [];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (!it || it.deleted || (typeof it.isRegularItem === "function" && !it.isRegularItem())) continue;
+        const norm = normalizeZoteroItem(it, Zotero);
+        if (!norm || (!norm.doi && !norm.title)) continue;
+        const firstCreator = norm.creators ? String(norm.creators).split(",")[0].trim() : "";
+        const shortLabel = [firstCreator || norm.title.slice(0, 24), norm.year ? "(" + norm.year + ")" : ""].filter(Boolean).join(" ");
+        return {
+          itemID: it.id,
+          key: norm.key,
+          title: norm.title,
+          year: norm.year,
+          doi: norm.doi,
+          creators: norm.creators,
+          label: shortLabel || norm.title.slice(0, 30),
+        };
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function resolveOpenAlexWorkForItem(seedItem) {
+    if (!core || !seedItem) return null;
+    const url = core.buildOpenAlexResolveWorkUrl(seedItem, { mailto: getPref("mailto", "") });
+    if (!url) return null;
+    const xhr = await Zotero.HTTP.request("GET", url, {
+      responseType: "json",
+      headers: { Accept: "application/json" },
+    });
+    const json = xhr && xhr.response ? xhr.response : null;
+    if (!json) return null;
+    const w = Array.isArray(json.results) ? (json.results[0] || null) : json;
+    if (!w || typeof w !== "object") return null;
+    const openAlexId = core.normalizeOpenAlexWorkId(w.id);
+    if (!openAlexId) return null;
+    return {
+      openAlexId,
+      title: String(w.display_name || w.title || seedItem.title || "").trim(),
+      year: w.publication_year ? String(w.publication_year) : String(seedItem.year || ""),
+      citedByCount: typeof w.cited_by_count === "number" ? w.cited_by_count : 0,
+    };
+  }
+
+  async function openItemPdfInReader(itemID, preferredAttachmentID) {
+    try {
+      if (preferredAttachmentID && Zotero.Reader && typeof Zotero.Reader.open === "function") {
+        await Zotero.Reader.open(preferredAttachmentID);
+        return true;
+      }
+      if (!itemID || !Zotero.Items) return false;
+      const item = typeof Zotero.Items.getAsync === "function"
+        ? await Zotero.Items.getAsync(itemID)
+        : Zotero.Items.get(itemID);
+      if (!item || typeof item.getAttachments !== "function") return false;
+      const attIds = item.getAttachments() || [];
+      for (let i = 0; i < attIds.length; i++) {
+        const att = typeof Zotero.Items.getAsync === "function"
+          ? await Zotero.Items.getAsync(attIds[i])
+          : Zotero.Items.get(attIds[i]);
+        if (att && !att.deleted && typeof att.isPDFAttachment === "function" && att.isPDFAttachment()) {
+          if (Zotero.Reader && typeof Zotero.Reader.open === "function") {
+            await Zotero.Reader.open(att.id);
+            return true;
+          }
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  async function openItemInTaxonomyTriage(itemID) {
+    try {
+      const ttApi = Zotero.TaxonomyTriage && Zotero.TaxonomyTriage.api;
+      if (!ttApi || !itemID || !Zotero.Items) return false;
+      const item = typeof Zotero.Items.getAsync === "function"
+        ? await Zotero.Items.getAsync(itemID)
+        : Zotero.Items.get(itemID);
+      if (!item) return false;
+      try {
+        const zp = Zotero.getActiveZoteroPane?.();
+        if (zp && typeof zp.selectItem === "function") await zp.selectItem(itemID);
+      } catch (_) {}
+      if (typeof ttApi.openSinglePdfWorkspace === "function") {
+        await ttApi.openSinglePdfWorkspace(item);
+        return true;
+      }
+    } catch (_) {}
+    return false;
   }
 
   function openWindow(scopeLabel, collectionID, extraOpts) {
@@ -2119,11 +2342,16 @@
           openBtn.setAttribute("type", "button");
           openBtn.addEventListener("click", () => openWindow("My Library"));
           acts.appendChild(openBtn);
+          const frontBtn = mk("button", "zls-pane-btn", "🧭 Living Frontier");
+          frontBtn.setAttribute("type", "button");
+          frontBtn.setAttribute("title", "Discover recent OpenAlex works, preview abstracts, and batch-import into _Frontier_Inbox");
+          frontBtn.addEventListener("click", () => openWindow("My Library", null, { tab: "frontier" }));
+          acts.appendChild(frontBtn);
           const chaseBtn = mk("button", "zls-pane-btn", "🔎 Citation Chaser");
           chaseBtn.setAttribute("type", "button");
           chaseBtn.addEventListener("click", () => openWindow("My Library", null, { tab: "chaser" }));
           acts.appendChild(chaseBtn);
-          const demoBtn = mk("button", "zls-pane-btn is-wide" + (isDemoActive ? " is-demo-on" : ""), isDemoActive ? "Exit Sample Audit" : "🧪 Sample Audit");
+          const demoBtn = mk("button", "zls-pane-btn" + (isDemoActive ? " is-demo-on" : ""), isDemoActive ? "Exit Sample Audit" : "🧪 Sample Audit");
           demoBtn.setAttribute("type", "button");
           demoBtn.setAttribute(
             "title",
@@ -2198,6 +2426,11 @@
             id: "open-hygiene-workspace",
             label: "Open Library Sentinel Hygiene Workspace…",
             run: (win) => openWindow({ parentWin: win || Zotero.getMainWindow?.() }),
+          },
+          {
+            id: "open-living-frontier",
+            label: "Open Living Frontier Discovery (OpenAlex)…",
+            run: (win) => openWindow({ parentWin: win || Zotero.getMainWindow?.(), initialTab: "frontier" }),
           },
           {
             id: "open-citation-chaser",
@@ -2303,6 +2536,13 @@
     applyPreprintUpgradeToItem,
     searchCitationChaser,
     importChasedReference,
+    listEditableCollections,
+    ensureFrontierInboxCollection,
+    getActiveStudyFrontierSeeds,
+    getSelectedZoteroSeedItem,
+    resolveOpenAlexWorkForItem,
+    openItemPdfInReader,
+    openItemInTaxonomyTriage,
     mergeTagCollisionGroup,
     applyAttachmentFilename,
     syncCustomColumn,

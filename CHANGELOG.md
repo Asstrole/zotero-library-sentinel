@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.3.5] - 2026-12-29
+
+- Upgraded `Living Frontier` from a flat `<pre>` Markdown dump into an interactive, zero-spillover OpenAlex discovery & intake workbench: added reconstructed inline `▾ Abstract` previews, `Peer-Reviewed Journals Only` / `Open-Access Only` / `14d–All Time` / `Newest · Most Cited · Relevance` signal filters, Zenodo multi-version & bare journal-issue deduplication, `✓ In Library` matching, `🎯 Study Seeds` from active Command Center objectives, forward `🔗 Cited By` snowballing from any selected Zotero paper or card, auto-created `📥 _Frontier_Inbox` staging collection selector, single & batch `+ Import Selected (N)` Zotero intake (with automatic Open-Access PDF attachment + Unpaywall fallback + APA 7 title normalization), and 1-click post-import `Select in Zotero` / `Open PDF` / `🧠 Triage PDF` / `+ Share Kit` handoffs.
+
 ## [1.3.4] - 2026-12-29
 
 - Unlocked Gecko upward wheel scrolling in the Zotero Item Pane (`overflow-x: clip; overflow-y: visible`), converted passive Item-Pane hygiene summaries to `O(1)` cached reads, wired `Qualitative Studio` (`L1.5`) and `Evidence Loom` (`L3.5`) into the companion dock and 18-repo Zotero main menu, and added calibrated Aporia Violet scrollbars.
