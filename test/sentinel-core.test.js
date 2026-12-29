@@ -60,7 +60,7 @@ test("zotero-sentinel pure helpers normalize items and plan non-destructive Extr
 
 test("Citation Chaser helpers parse refs, build bare lookup URLs, normalize candidates, and plan imports", () => {
   assert.equal(core.CORE_VERSION, "1.1.0");
-  assert.equal(adapter.DEFAULT_VERSION, "1.3.2");
+  assert.equal(adapter.DEFAULT_VERSION, "1.3.3");
 
   const parsedDoi = core.parseSelectedReferenceText(
     "[14] Newman, G. E., & Bloom, P. (2012). Art and authen-\nticity: The importance of originals in judgments of value. doi:10.1037/a0026035."

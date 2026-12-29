@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.3.3] - 2026-12-29
+
+- Hardened Zotero 11 & Flatpak/Wayland `obsidian://aporia-atelier` protocol launcher (`nsIHandlerInfo.launchWithURI` with `docShell` Wayland activation context, `clearMozillaVariables()`, active-vault routing, and launch toast in `pipeline-guide-zotero.js` rev 13).
+
 ## [1.3.2] - 2026-12-29
 
 - Complete 14-stage `L0 → L5` Zotero main suite menu & 11-icon `Apps ▾` companion bar (adding `Zotero Desk`, `Qualitative Studio`, `Synthesis Matrix`, `Evidence Loom`, `Vault Fleet Sync`, and `YAML Property Map` via `obsidian://aporia-atelier`).
