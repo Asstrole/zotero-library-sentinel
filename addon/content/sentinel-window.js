@@ -51,6 +51,7 @@
     frontierCitesWorkId: "",
     frontierCitesLabel: "",
     frontierStudyTag: "",
+    frontierDestId: "",
     frontierTargetMode: "inbox",
     frontierAttachOaPdf: true,
     frontierApplyApa7: true,
@@ -72,6 +73,7 @@
     chaserSelectedIdx: 0,
     chaserAttachOaPdf: true,
     chaserLinkDcRelation: true,
+    chaserDestId: "",
     chaserSearching: false,
     chaserImportResult: null,
     chaserError: "",
@@ -133,17 +135,23 @@
     state.chaserError = "";
     render();
     try {
+      const destCatalog = buildSentinelDestinationCatalog(true);
+      const chaserDest = resolveSentinelDest(destCatalog, state.chaserDestId || state.frontierDestId || (state.collectionID ? "active" : "inbox"));
+      const targetOpts = destToImportOpts(chaserDest);
       const res = await z.LibrarySentinel.importChasedReference(cand, {
-        collectionID: state.collectionID || null,
+        libraryID: targetOpts.libraryID,
+        collectionID: targetOpts.collectionID,
+        targetCollectionMode: targetOpts.targetCollectionMode,
+        inboxCollectionName: targetOpts.inboxCollectionName,
         citingItemID: state.chaserCitingItemID || null,
         attachOaPdf: Boolean(state.chaserAttachOaPdf && cand.oaPdfUrl),
         linkDcRelation: Boolean(state.chaserLinkDcRelation && state.chaserCitingItemID),
       });
       if (res && res.ok) {
         state.chaserImportResult = res;
-        const notes = ["Imported " + (res.itemKey || "item")];
+        const notes = ["Imported " + (res.itemKey || "item") + (res.collectionName ? (" → " + res.collectionName) : "")];
         if (res.attachedPdf) notes.push("OA PDF attached");
-        else if (res.pdfError) notes.push("metadata saved (PDF download failed)");
+        else if (res.pdfError) notes.push("metadata saved (" + res.pdfError + ")");
         if (res.linkedRelation) notes.push("dc:relation linked");
         state.statusMsg = notes.join(" · ");
       } else {
@@ -170,13 +178,24 @@
     return entry.key ? (state.itemIdByKey.get(String(entry.key)) || null) : null;
   }
 
-  function selectInZotero(entryOrId) {
+  async function selectInZotero(entryOrId, importMeta) {
     const z = getZotero();
     const itemID = typeof entryOrId === "object" ? getItemId(entryOrId) : entryOrId;
     if (!z || !itemID) return;
     try {
       const pane = z.getActiveZoteroPane();
-      if (pane && typeof pane.selectItem === "function") pane.selectItem(itemID);
+      if (!pane) return;
+      const item = z.Items && typeof z.Items.get === "function" ? z.Items.get(itemID) : null;
+      const targetColId = importMeta && importMeta.collectionID ? importMeta.collectionID : null;
+      const targetLibId = (importMeta && importMeta.libraryID) || (item && item.libraryID) || null;
+      if (pane.collectionsView) {
+        if (targetColId && typeof pane.collectionsView.selectCollection === "function") {
+          try { await pane.collectionsView.selectCollection(targetColId); } catch (_) {}
+        } else if (targetLibId && typeof pane.collectionsView.selectLibrary === "function") {
+          try { await pane.collectionsView.selectLibrary(targetLibId); } catch (_) {}
+        }
+      }
+      if (typeof pane.selectItem === "function") await pane.selectItem(itemID);
     } catch (_) {}
   }
 
@@ -441,22 +460,813 @@
     }
   }
 
+  function buildSentinelDestinationCatalog(includeInbox) {
+    const z = getZotero();
+    const core = window.LibrarySentinelCore;
+    if (!core || typeof core.buildImportDestinationsCatalog !== "function") return null;
+    const sentApi = z && z.LibrarySentinel ? z.LibrarySentinel : null;
+    const rawLibs = sentApi && typeof sentApi.listDestinationLibraries === "function"
+      ? sentApi.listDestinationLibraries()
+      : [];
+    const recentIds = sentApi && typeof sentApi.getRecentImportDestinations === "function"
+      ? sentApi.getRecentImportDestinations()
+      : [];
+    const userLibID = (z && z.Libraries && z.Libraries.userLibraryID) || 1;
+    let activeLibID = userLibID;
+    try {
+      if (state.collectionID && z && z.Collections && typeof z.Collections.get === "function") {
+        const colObj = z.Collections.get(state.collectionID);
+        if (colObj && colObj.libraryID) activeLibID = colObj.libraryID;
+      } else {
+        const zp = z && typeof z.getActiveZoteroPane === "function" ? z.getActiveZoteroPane() : null;
+        if (zp && typeof zp.getSelectedLibraryIDs === "function") {
+          const sel = zp.getSelectedLibraryIDs();
+          if (Array.isArray(sel) && sel[0]) activeLibID = sel[0];
+        }
+      }
+    } catch (_) {}
+    if (!state.frontierDestId && sentApi && typeof sentApi.getPref === "function") {
+      const saved = String(sentApi.getPref("lastFrontierDestId", "") || "").trim();
+      if (saved) state.frontierDestId = saved;
+    }
+    return core.buildImportDestinationsCatalog(rawLibs, {
+      includeInbox: includeInbox !== false,
+      inboxName: "_Frontier_Inbox",
+      activeTarget: {
+        scopeId: "lib:" + Number(activeLibID),
+        collectionId: state.collectionID || null,
+      },
+      recentIds,
+    });
+  }
+
+  function resolveSentinelDest(catalog, selection) {
+    const core = window.LibrarySentinelCore;
+    if (!catalog || !core || typeof core.resolveImportDestination !== "function") return null;
+    const z = getZotero();
+    const userLibID = (z && z.Libraries && z.Libraries.userLibraryID) || 1;
+    return core.resolveImportDestination(catalog, selection, "lib:" + Number(userLibID));
+  }
+
+  function destToImportOpts(dest) {
+    const z = getZotero();
+    const userLibID = (z && z.Libraries && z.Libraries.userLibraryID) || 1;
+    if (!dest) {
+      return {
+        libraryID: userLibID,
+        collectionID: null,
+        targetCollectionMode: "inbox",
+        inboxCollectionName: "_Frontier_Inbox",
+      };
+    }
+    const libID = Number(dest.libraryID) || userLibID;
+    if (dest.kind === "inbox") {
+      return {
+        libraryID: libID,
+        collectionID: dest.inboxExists && dest.collectionId ? Number(dest.collectionId) : null,
+        targetCollectionMode: "inbox",
+        inboxCollectionName: dest.inboxName || "_Frontier_Inbox",
+      };
+    }
+    if (dest.kind === "root") {
+      return {
+        libraryID: libID,
+        collectionID: null,
+        targetCollectionMode: "root",
+        inboxCollectionName: "_Frontier_Inbox",
+      };
+    }
+    return {
+      libraryID: libID,
+      collectionID: dest.collectionId != null ? Number(dest.collectionId) : null,
+      targetCollectionMode: "custom",
+      inboxCollectionName: "_Frontier_Inbox",
+    };
+  }
+
   function resolveFrontierTargetImportOpts() {
-    const mode = String(state.frontierTargetMode || "inbox");
-    if (mode === "inbox") {
-      return { collectionID: null, targetCollectionMode: "inbox", inboxCollectionName: "_Frontier_Inbox" };
+    const catalog = buildSentinelDestinationCatalog(true);
+    const dest = resolveSentinelDest(catalog, state.frontierDestId || state.frontierTargetMode || "inbox");
+    return destToImportOpts(dest);
+  }
+
+  function createZlsDestSvgIcon(doc, kind, size) {
+    const NS = "http://www.w3.org/2000/svg";
+    const s = size || 12;
+    const svg = doc.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", String(s));
+    svg.setAttribute("height", String(s));
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    const pathsByKind = {
+      users: [
+        "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2",
+        "M9 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
+        "M22 21v-2a4 4 0 0 0-3-3.87",
+        "M16 3.13a4 4 0 0 1 0 7.75",
+      ],
+      landmark: [
+        "M3 22h18",
+        "M6 18v-7",
+        "M10 18v-7",
+        "M14 18v-7",
+        "M18 18v-7",
+        "M12 2 20 7H4z",
+      ],
+      inbox: [
+        "M22 12h-6l-2 3h-4l-2-3H2",
+        "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
+      ],
+      library: [
+        "m16 6 4 14",
+        "M12 6v14",
+        "M8 8v12",
+        "M4 4v16",
+      ],
+      folder: [
+        "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
+      ],
+      search: [
+        "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z",
+        "m21 21-4.3-4.3",
+      ],
+      lock: [
+        "M7 11V7a5 5 0 0 1 10 0v4",
+        "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z",
+      ],
+    };
+    const paths = pathsByKind[kind] || pathsByKind.folder;
+    if (kind === "users") {
+      const p1 = doc.createElementNS(NS, "path");
+      p1.setAttribute("d", "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2");
+      svg.appendChild(p1);
+      const c1 = doc.createElementNS(NS, "circle");
+      c1.setAttribute("cx", "9");
+      c1.setAttribute("cy", "7");
+      c1.setAttribute("r", "4");
+      svg.appendChild(c1);
+      const p2 = doc.createElementNS(NS, "path");
+      p2.setAttribute("d", "M22 21v-2a4 4 0 0 0-3-3.87");
+      svg.appendChild(p2);
+      const p3 = doc.createElementNS(NS, "path");
+      p3.setAttribute("d", "M16 3.13a4 4 0 0 1 0 7.75");
+      svg.appendChild(p3);
+      return svg;
     }
-    if (mode === "active") {
-      return { collectionID: state.collectionID || null, targetCollectionMode: "active" };
+    for (let i = 0; i < paths.length; i++) {
+      const p = doc.createElementNS(NS, "path");
+      p.setAttribute("d", paths[i]);
+      svg.appendChild(p);
     }
-    if (mode === "root") {
-      return { collectionID: null, targetCollectionMode: "root" };
+    return svg;
+  }
+
+  function renderZlsDestinationTriggerButton(doc, dest, onOpen) {
+    const core = window.LibrarySentinelCore;
+    const parts = core && typeof core.formatDestinationButtonParts === "function"
+      ? core.formatDestinationButtonParts(dest)
+      : { scopeBadge: "My Library", isGroup: false, kind: "inbox", targetText: "_Frontier_Inbox (auto-create)", autoCreate: true, tooltip: "Choose Zotero destination" };
+    const btn = el(
+      doc,
+      "button",
+      "zls-dest-trigger-btn" + (parts.isGroup ? " is-group-dest" : " is-personal-dest")
+    );
+    btn.setAttribute("type", "button");
+    btn.setAttribute("title", parts.tooltip);
+
+    const scopeTag = el(doc, "span", "zls-dest-scope-tag" + (parts.isGroup ? " is-group" : ""));
+    scopeTag.appendChild(createZlsDestSvgIcon(doc, parts.isGroup ? "users" : "landmark", 12));
+    scopeTag.appendChild(el(doc, "span", "", parts.isGroup ? (parts.scopeBadge + " · Shared") : parts.scopeBadge));
+    btn.appendChild(scopeTag);
+
+    btn.appendChild(el(doc, "span", "zls-dest-sep", "▸"));
+
+    const targetWrap = el(doc, "span", "zls-dest-target-wrap");
+    targetWrap.appendChild(createZlsDestSvgIcon(doc, parts.kind === "inbox" ? "inbox" : parts.kind === "root" ? "library" : "folder", 12));
+    const cleanTarget = parts.autoCreate
+      ? String(parts.targetText || "").replace(/\s*\(auto-create\)\s*$/i, "")
+      : parts.targetText;
+    targetWrap.appendChild(el(doc, "span", "zls-dest-target-lbl", cleanTarget));
+    if (parts.autoCreate) {
+      targetWrap.appendChild(el(doc, "span", "zls-dest-autocreate-tag", "AUTO-CREATE"));
     }
-    if (mode.indexOf("col:") === 0) {
-      const cid = Number(mode.slice(4));
-      return { collectionID: Number.isFinite(cid) && cid > 0 ? cid : null, targetCollectionMode: "custom" };
+    btn.appendChild(targetWrap);
+    btn.appendChild(el(doc, "span", "zls-dest-caret", "▾"));
+    btn.addEventListener("click", () => onOpen());
+    return btn;
+  }
+
+  function openSentinelDestinationPickerModal(opts) {
+    const doc = document;
+    const core = window.LibrarySentinelCore;
+    const z = getZotero();
+    const sentApi = z && z.LibrarySentinel ? z.LibrarySentinel : null;
+    if (!doc || !core) return;
+
+    const existing = doc.getElementById("zls-dest-modal-backdrop");
+    if (existing) {
+      if (typeof existing.__aaClose === "function") existing.__aaClose();
+      else if (existing.parentNode) existing.parentNode.removeChild(existing);
     }
-    return { collectionID: null, targetCollectionMode: "inbox", inboxCollectionName: "_Frontier_Inbox" };
+
+    const o = opts && typeof opts === "object" ? opts : {};
+    let catalog = buildSentinelDestinationCatalog(o.includeInbox !== false);
+    if (!catalog) return;
+    const initialResolved = resolveSentinelDest(catalog, o.currentSelection || state.frontierDestId || "inbox");
+
+    const modalState = {
+      mode: o.initialMode || "tree",
+      selectedDestId: initialResolved ? initialResolved.destId : "",
+      selectedScopeId: (initialResolved && initialResolved.scopeId) || (catalog.personalLibraries[0] && catalog.personalLibraries[0].scopeId) || "lib:1",
+      query: "",
+      expandedCols: new Set(),
+      allExpanded: false,
+      creatingNewCol: false,
+      newColName: "",
+      focusedIdx: 0,
+    };
+
+    if (initialResolved && initialResolved.kind === "collection") {
+      const lib = catalog.libraries.find((l) => l.scopeId === initialResolved.scopeId);
+      if (lib && Array.isArray(lib.treeNodes)) {
+        const expandAncestors = (nodes) => {
+          for (let i = 0; i < nodes.length; i++) {
+            const n = nodes[i];
+            if (n.destId === initialResolved.destId) return true;
+            if (n.children && n.children.length && expandAncestors(n.children)) {
+              modalState.expandedCols.add(lib.scopeId + ":" + n.token);
+              return true;
+            }
+          }
+          return false;
+        };
+        expandAncestors(lib.treeNodes);
+      }
+    }
+
+    const backdrop = el(doc, "div", "zls-dest-backdrop");
+    backdrop.setAttribute("id", "zls-dest-modal-backdrop");
+    backdrop.setAttribute("data-theme", state.theme);
+    const dialog = el(doc, "div", "zls-dest-dialog");
+    backdrop.appendChild(dialog);
+
+    const onEscKey = (ev) => {
+      if (ev.key === "Escape") {
+        if (modalState.creatingNewCol) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          modalState.creatingNewCol = false;
+          paintModal(false);
+          return;
+        }
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeModal();
+      }
+    };
+
+    function closeModal() {
+      doc.removeEventListener("keydown", onEscKey, true);
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    }
+    backdrop.__aaClose = closeModal;
+    backdrop.addEventListener("click", (ev) => {
+      if (ev.target === backdrop) closeModal();
+    });
+    doc.addEventListener("keydown", onEscKey, true);
+
+    function commitDest(dest) {
+      if (!dest || !dest.editable) return;
+      if (sentApi && typeof sentApi.recordRecentImportDestination === "function") {
+        sentApi.recordRecentImportDestination(dest.destId);
+      }
+      closeModal();
+      if (typeof o.onPick === "function") o.onPick(dest);
+    }
+
+    function renderZlsDestRow(host, dest, rowOpts) {
+      const ro = rowOpts && typeof rowOpts === "object" ? rowOpts : {};
+      const isSel = dest.destId === modalState.selectedDestId;
+      const row = el(
+        doc,
+        "button",
+        "zls-dest-item-row" +
+          (isSel ? " is-active-row" : "") +
+          (ro.kbFocus ? " is-kb-focus" : "") +
+          (dest.isGroup ? " is-group-row" : "")
+      );
+      row.setAttribute("type", "button");
+
+      if (!ro.hideScopeBadge) {
+        const sBadge = el(doc, "span", "zls-dest-row-lib" + (dest.isGroup ? " is-group" : ""));
+        sBadge.appendChild(createZlsDestSvgIcon(doc, dest.isGroup ? "users" : "landmark", 11));
+        sBadge.appendChild(el(doc, "span", "", dest.libraryName));
+        row.appendChild(sBadge);
+      }
+
+      const icoSpan = el(
+        doc,
+        "span",
+        "zls-dest-row-ico " + (dest.kind === "inbox" ? "is-inbox" : dest.kind === "root" ? "is-root" : "is-folder")
+      );
+      icoSpan.appendChild(createZlsDestSvgIcon(doc, dest.kind === "inbox" ? "inbox" : dest.kind === "root" ? "library" : "folder", 13));
+      row.appendChild(icoSpan);
+
+      const titleTxt = dest.kind === "inbox"
+        ? dest.inboxName
+        : dest.kind === "root"
+        ? (dest.libraryName + " — Library Root (Unfiled)")
+        : (dest.pathLabel || dest.targetLabel);
+      row.appendChild(el(doc, "span", "zls-dest-row-title", titleTxt));
+
+      const stamps = el(doc, "span", "zls-dest-row-stamps");
+      if (dest.isGroup && !ro.hideSharedStamp) {
+        stamps.appendChild(el(doc, "span", "zls-dest-stamp is-shared", "SHARED"));
+      }
+      if (dest.kind === "inbox") {
+        stamps.appendChild(
+          el(doc, "span", "zls-dest-stamp " + (dest.autoCreate ? "is-inbox-auto" : "is-inbox"), dest.autoCreate ? "AUTO-CREATE" : "STAGING INBOX")
+        );
+      }
+      if (dest.isActiveScope) {
+        stamps.appendChild(el(doc, "span", "zls-dest-stamp is-active-scope", "ACTIVE"));
+      } else if (dest.isRecent && !ro.hideRecentStamp) {
+        stamps.appendChild(el(doc, "span", "zls-dest-stamp is-recent", "RECENT"));
+      }
+      if (isSel) {
+        stamps.appendChild(el(doc, "span", "zls-dest-stamp is-selected", "✓ CURRENT"));
+      }
+      if (dest.kind !== "inbox" || dest.inboxExists) {
+        stamps.appendChild(el(doc, "span", "zls-dest-row-count", String(dest.itemCount || 0)));
+      }
+      row.appendChild(stamps);
+      row.addEventListener("click", () => commitDest(dest));
+      host.appendChild(row);
+    }
+
+    function paintModal(focusSearch) {
+      backdrop.setAttribute("data-theme", state.theme);
+      dialog.textContent = "";
+
+      const mHead = el(doc, "div", "zls-dest-modal-head");
+      const mBrand = el(doc, "div", "zls-dest-brand");
+      const logoSpan = el(doc, "span", "zls-dest-bento");
+      mountSentinelLogoBento(doc, logoSpan, state.theme);
+      mBrand.appendChild(logoSpan);
+      const titleCol = el(doc, "div", "zls-dest-title-col");
+      titleCol.appendChild(el(doc, "div", "zls-dest-modal-title", o.heading || "Choose Zotero Destination"));
+      titleCol.appendChild(el(doc, "div", "zls-sub", "Select Personal or Shared Zotero Group Libraries, _Frontier_Inbox staging, or any nested collection."));
+      mBrand.appendChild(titleCol);
+      mHead.appendChild(mBrand);
+
+      const closeBtn = el(doc, "button", "zls-btn zls-dest-close-btn", "✕");
+      closeBtn.setAttribute("type", "button");
+      closeBtn.setAttribute("title", "Close destination browser (Esc)");
+      closeBtn.addEventListener("click", closeModal);
+      mHead.appendChild(closeBtn);
+      dialog.appendChild(mHead);
+
+      // Mode Switcher Bar
+      const curDest = resolveSentinelDest(catalog, modalState.selectedDestId);
+      const modeBar = el(doc, "div", "zls-dest-header-row");
+      const curReadout = el(doc, "div", "zls-dest-current-readout");
+      curReadout.appendChild(el(doc, "span", "zls-dest-readout-kicker", "ACTIVE TARGET"));
+      if (curDest) {
+        const parts = core.formatDestinationButtonParts(curDest);
+        curReadout.appendChild(
+          el(doc, "span", "zls-dest-mini-scope" + (parts.isGroup ? " is-group" : ""), parts.isGroup ? (parts.scopeBadge + " (Shared)") : parts.scopeBadge)
+        );
+        curReadout.appendChild(el(doc, "span", "zls-dest-sep", "▸"));
+        curReadout.appendChild(el(doc, "span", "zls-dest-readout-target", parts.targetText));
+      }
+      modeBar.appendChild(curReadout);
+
+      const modeBtns = el(doc, "div", "zls-dest-mode-btns");
+      const sharedCount = catalog.groupLibraries.length;
+      const modes = [
+        { id: "search", icon: "search", label: "Search All", tip: "Search across Personal & Shared Zotero Libraries and all collections" },
+        { id: "tree", icon: "library", label: "Library Tree", tip: "Browse Personal & Shared Zotero Libraries and expandable collection hierarchy" },
+        {
+          id: "shared",
+          icon: "users",
+          label: sharedCount > 0 ? ("Shared & Quick (" + sharedCount + ")") : "Shared & Quick",
+          tip: "Quick-pick Shared / Group Zotero Libraries, _Frontier_Inbox targets & Recent destinations",
+        },
+      ];
+      for (let i = 0; i < modes.length; i++) {
+        const m = modes[i];
+        const mb = el(doc, "button", "zls-btn zls-dest-mode-btn" + (modalState.mode === m.id ? " is-active" : ""));
+        mb.setAttribute("type", "button");
+        mb.setAttribute("title", m.tip);
+        mb.appendChild(createZlsDestSvgIcon(doc, m.icon, 12));
+        mb.appendChild(el(doc, "span", "", m.label));
+        mb.addEventListener("click", () => {
+          if (modalState.mode === m.id) return;
+          modalState.mode = m.id;
+          modalState.focusedIdx = 0;
+          paintModal(true);
+        });
+        modeBtns.appendChild(mb);
+      }
+      modeBar.appendChild(modeBtns);
+      dialog.appendChild(modeBar);
+
+      if (modalState.mode === "search") {
+        const pane = el(doc, "div", "zls-dest-single-pane");
+        const sInp = el(doc, "input", "zls-input");
+        sInp.setAttribute("placeholder", "Search collections or Shared Libraries (e.g. Lab Group, Seminar Archive, _Frontier_Inbox)…");
+        sInp.value = modalState.query;
+        pane.appendChild(sInp);
+
+        const listBox = el(doc, "div", "zls-dest-scroll");
+        let visItems = [];
+        const drawSearchRows = () => {
+          listBox.textContent = "";
+          const fRes = core.filterImportDestinations(catalog, { mode: "search", query: modalState.query });
+          visItems = fRes.items || [];
+          if (modalState.focusedIdx >= visItems.length) modalState.focusedIdx = Math.max(0, visItems.length - 1);
+          if (!visItems.length) {
+            listBox.appendChild(el(doc, "div", "zls-sub zls-dest-empty", "No collections or Shared Libraries match \"" + modalState.query + "\"."));
+            return;
+          }
+          const cap = Math.min(160, visItems.length);
+          for (let i = 0; i < cap; i++) {
+            renderZlsDestRow(listBox, visItems[i], { kbFocus: i === modalState.focusedIdx });
+          }
+        };
+        sInp.addEventListener("input", () => {
+          modalState.query = sInp.value;
+          modalState.focusedIdx = 0;
+          drawSearchRows();
+        });
+        sInp.addEventListener("keydown", (ev) => {
+          if (!visItems.length) return;
+          if (ev.key === "ArrowDown") {
+            ev.preventDefault();
+            modalState.focusedIdx = Math.min(visItems.length - 1, modalState.focusedIdx + 1);
+            drawSearchRows();
+          } else if (ev.key === "ArrowUp") {
+            ev.preventDefault();
+            modalState.focusedIdx = Math.max(0, modalState.focusedIdx - 1);
+            drawSearchRows();
+          } else if (ev.key === "Enter") {
+            ev.preventDefault();
+            if (visItems[modalState.focusedIdx]) commitDest(visItems[modalState.focusedIdx]);
+          }
+        });
+        drawSearchRows();
+        pane.appendChild(listBox);
+        dialog.appendChild(pane);
+        if (focusSearch) setTimeout(() => { try { sInp.focus(); } catch (_) {} }, 15);
+        return;
+      }
+
+      if (modalState.mode === "tree") {
+        const split = el(doc, "div", "zls-dest-tree-split");
+        const leftRail = el(doc, "div", "zls-dest-lib-rail zls-dest-scroll");
+        const rightCol = el(doc, "div", "zls-dest-col-pane");
+
+        const drawLeftRail = () => {
+          leftRail.textContent = "";
+          if (catalog.personalLibraries.length > 0) {
+            leftRail.appendChild(el(doc, "div", "zls-dest-sec-kicker", "PERSONAL LIBRARY"));
+            for (let i = 0; i < catalog.personalLibraries.length; i++) {
+              const lib = catalog.personalLibraries[i];
+              const lBtn = el(doc, "button", "zls-dest-rail-row" + (modalState.selectedScopeId === lib.scopeId ? " is-active" : ""));
+              lBtn.setAttribute("type", "button");
+              lBtn.appendChild(createZlsDestSvgIcon(doc, "landmark", 12));
+              lBtn.appendChild(el(doc, "span", "zls-dest-rail-lbl", lib.name));
+              lBtn.appendChild(el(doc, "span", "zls-dest-row-count", String(lib.collectionCount || 0)));
+              lBtn.addEventListener("click", () => {
+                modalState.selectedScopeId = lib.scopeId;
+                modalState.creatingNewCol = false;
+                drawLeftRail();
+                drawRightCol(false);
+              });
+              leftRail.appendChild(lBtn);
+            }
+          }
+
+          leftRail.appendChild(el(doc, "div", "zls-dest-sec-kicker is-mt", "SHARED / GROUP LIBRARIES (" + catalog.groupLibraries.length + ")"));
+          if (!catalog.groupLibraries.length) {
+            leftRail.appendChild(el(doc, "div", "zls-sub zls-dest-empty", "No Shared Zotero Group Libraries found in this Zotero profile."));
+          } else {
+            for (let i = 0; i < catalog.groupLibraries.length; i++) {
+              const glib = catalog.groupLibraries[i];
+              const gBtn = el(
+                doc,
+                "button",
+                "zls-dest-rail-row is-group" +
+                  (modalState.selectedScopeId === glib.scopeId ? " is-active" : "") +
+                  (!glib.editable ? " is-readonly" : "")
+              );
+              gBtn.setAttribute("type", "button");
+              gBtn.appendChild(createZlsDestSvgIcon(doc, glib.editable ? "users" : "lock", 12));
+              gBtn.appendChild(el(doc, "span", "zls-dest-rail-lbl", glib.name));
+              gBtn.appendChild(el(doc, "span", "zls-dest-row-count", glib.editable ? String(glib.collectionCount || 0) : "RO"));
+              gBtn.addEventListener("click", () => {
+                modalState.selectedScopeId = glib.scopeId;
+                modalState.creatingNewCol = false;
+                drawLeftRail();
+                drawRightCol(false);
+              });
+              leftRail.appendChild(gBtn);
+            }
+          }
+        };
+
+        const drawRightCol = (focusFilter) => {
+          rightCol.textContent = "";
+          const treeRes = core.filterImportDestinations(catalog, {
+            mode: "tree",
+            selectedScopeId: modalState.selectedScopeId,
+            query: modalState.query,
+          });
+          const selLib = treeRes.selectedLibrary;
+          if (!selLib) return;
+
+          const toolbar = el(doc, "div", "zls-dest-tree-toolbar");
+          const fInp = el(doc, "input", "zls-input");
+          fInp.setAttribute("placeholder", "Filter collections in " + selLib.name + "…");
+          fInp.value = modalState.query;
+          toolbar.appendChild(fInp);
+
+          const branchTokens = [];
+          const collectBranches = (nodes) => {
+            for (let i = 0; i < nodes.length; i++) {
+              const n = nodes[i];
+              if (n.children && n.children.length > 0) {
+                branchTokens.push(selLib.scopeId + ":" + n.token);
+                collectBranches(n.children);
+              }
+            }
+          };
+          collectBranches(selLib.treeNodes || []);
+
+          if (branchTokens.length > 0) {
+            const expBtn = el(doc, "button", "zls-btn", modalState.allExpanded ? "▾ Collapse" : "▸ Expand");
+            expBtn.setAttribute("type", "button");
+            expBtn.addEventListener("click", () => {
+              modalState.allExpanded = !modalState.allExpanded;
+              if (modalState.allExpanded) branchTokens.forEach((k) => modalState.expandedCols.add(k));
+              else branchTokens.forEach((k) => modalState.expandedCols.delete(k));
+              drawRightCol(false);
+            });
+            toolbar.appendChild(expBtn);
+          }
+
+          if (selLib.editable && sentApi && typeof sentApi.createCollectionInLibrary === "function") {
+            const newBtn = el(doc, "button", "zls-btn" + (modalState.creatingNewCol ? " is-active" : ""), "+ New Collection");
+            newBtn.setAttribute("type", "button");
+            newBtn.addEventListener("click", () => {
+              modalState.creatingNewCol = !modalState.creatingNewCol;
+              drawRightCol(false);
+            });
+            toolbar.appendChild(newBtn);
+          }
+          rightCol.appendChild(toolbar);
+
+          if (modalState.creatingNewCol && selLib.editable && sentApi && typeof sentApi.createCollectionInLibrary === "function") {
+            const newBar = el(doc, "div", "zls-dest-tree-toolbar");
+            const newInp = el(doc, "input", "zls-input");
+            newInp.setAttribute("placeholder", "New collection name in " + selLib.name + "…");
+            newInp.value = modalState.newColName;
+            newInp.addEventListener("input", () => { modalState.newColName = newInp.value; });
+            const createBtn = el(doc, "button", "zls-btn is-primary", "Create & Select");
+            createBtn.setAttribute("type", "button");
+            const doCreate = async () => {
+              const clean = String(newInp.value || "").trim();
+              if (!clean) return;
+              createBtn.disabled = true;
+              createBtn.textContent = "Creating…";
+              const res = await sentApi.createCollectionInLibrary(selLib.libraryID, clean, "");
+              if (res && res.ok) {
+                catalog = buildSentinelDestinationCatalog(o.includeInbox !== false);
+                const freshLib = catalog.libraries.find((l) => l.scopeId === selLib.scopeId);
+                const createdDest = freshLib
+                  ? (freshLib.collectionDests || []).find((d) => Number(d.collectionId) === Number(res.id) || String(d.name || "").toLowerCase() === clean.toLowerCase())
+                  : null;
+                modalState.creatingNewCol = false;
+                modalState.newColName = "";
+                if (createdDest) {
+                  commitDest(createdDest);
+                  return;
+                }
+              }
+              createBtn.disabled = false;
+              createBtn.textContent = "Create & Select";
+              drawRightCol(false);
+            };
+            createBtn.addEventListener("click", doCreate);
+            newInp.addEventListener("keydown", (ev) => {
+              if (ev.key === "Enter") { ev.preventDefault(); doCreate(); }
+            });
+            newBar.appendChild(newInp);
+            newBar.appendChild(createBtn);
+            rightCol.appendChild(newBar);
+            setTimeout(() => { try { newInp.focus(); } catch (_) {} }, 15);
+          }
+
+          const treeScroll = el(doc, "div", "zls-dest-scroll");
+          if (!selLib.editable) {
+            treeScroll.appendChild(el(doc, "div", "zls-sub zls-dest-empty", "\"" + selLib.name + "\" is a read-only Zotero Group Library."));
+            rightCol.appendChild(treeScroll);
+            return;
+          }
+
+          const drawTreeRows = () => {
+            treeScroll.textContent = "";
+            const curRes = core.filterImportDestinations(catalog, {
+              mode: "tree",
+              selectedScopeId: modalState.selectedScopeId,
+              query: modalState.query,
+            });
+            const qTrim = modalState.query.trim().toLowerCase();
+            if (selLib.inboxDest && (!qTrim || selLib.inboxDest._searchHay.indexOf(qTrim) !== -1)) {
+              renderZlsDestRow(treeScroll, selLib.inboxDest, { hideScopeBadge: true, hideSharedStamp: true, hideRecentStamp: true });
+            }
+            if (selLib.rootDest && (!qTrim || "library root unfiled".indexOf(qTrim) !== -1 || selLib.name.toLowerCase().indexOf(qTrim) !== -1)) {
+              renderZlsDestRow(treeScroll, selLib.rootDest, { hideScopeBadge: true, hideSharedStamp: true, hideRecentStamp: true });
+            }
+
+            const entries = curRes.treeEntries || [];
+            if (!entries.length) {
+              treeScroll.appendChild(
+                el(
+                  doc,
+                  "div",
+                  "zls-sub zls-dest-empty",
+                  qTrim
+                    ? ("No collections in " + selLib.name + " match \"" + modalState.query + "\".")
+                    : ("No custom subcollections in " + selLib.name + " yet — choose _Frontier_Inbox, Library Root, or + New Collection.")
+                )
+              );
+              return;
+            }
+
+            treeScroll.appendChild(el(doc, "div", "zls-dest-sec-kicker is-mt", "COLLECTIONS IN " + selLib.name.toUpperCase()));
+
+            const renderNodes = (nodeEntries, depth) => {
+              for (let i = 0; i < nodeEntries.length; i++) {
+                const entry = nodeEntries[i];
+                const n = entry.node || entry;
+                const origKids = Array.isArray(n.children) ? n.children : [];
+                const hasKids = origKids.length > 0;
+                const branchKey = selLib.scopeId + ":" + n.token;
+                const isExp = qTrim ? (Boolean(entry.autoExpand) || modalState.expandedCols.has(branchKey)) : modalState.expandedCols.has(branchKey);
+                const destObj = catalog.byDestId.get(n.destId);
+                const isSel = Boolean(destObj && destObj.destId === modalState.selectedDestId);
+
+                const row = el(doc, "div", "zls-dest-tree-node" + (isSel ? " is-active" : ""));
+                row.style.paddingLeft = (8 + depth * 15) + "px";
+
+                if (hasKids) {
+                  const tog = el(doc, "button", "zls-dest-tree-twirl", isExp ? "▾" : "▸");
+                  tog.setAttribute("type", "button");
+                  tog.addEventListener("click", (ev) => {
+                    ev.stopPropagation();
+                    if (modalState.expandedCols.has(branchKey)) modalState.expandedCols.delete(branchKey);
+                    else modalState.expandedCols.add(branchKey);
+                    drawTreeRows();
+                  });
+                  row.appendChild(tog);
+                } else {
+                  row.appendChild(el(doc, "span", "zls-dest-tree-spacer", "·"));
+                }
+
+                const fIco = el(doc, "span", "zls-dest-row-ico is-folder");
+                fIco.appendChild(createZlsDestSvgIcon(doc, "folder", 13));
+                row.appendChild(fIco);
+                row.appendChild(el(doc, "span", "zls-dest-row-title", n.name));
+                const stamps = el(doc, "span", "zls-dest-row-stamps");
+                if (n.isActiveScope) stamps.appendChild(el(doc, "span", "zls-dest-stamp is-active-scope", "ACTIVE"));
+                if (isSel) stamps.appendChild(el(doc, "span", "zls-dest-stamp is-selected", "✓"));
+                stamps.appendChild(el(doc, "span", "zls-dest-row-count", String(n.totalCount || 0)));
+                row.appendChild(stamps);
+
+                row.addEventListener("click", () => {
+                  if (destObj) commitDest(destObj);
+                });
+                treeScroll.appendChild(row);
+
+                const kidsToDraw = Array.isArray(entry.children)
+                  ? entry.children
+                  : origKids.map((c) => ({ node: c, children: null, autoExpand: false }));
+                if (hasKids && isExp && kidsToDraw.length > 0) {
+                  renderNodes(kidsToDraw, depth + 1);
+                }
+              }
+            };
+            renderNodes(entries, 0);
+          };
+
+          fInp.addEventListener("input", () => {
+            modalState.query = fInp.value;
+            drawTreeRows();
+          });
+          drawTreeRows();
+          rightCol.appendChild(treeScroll);
+          if (focusFilter) setTimeout(() => { try { fInp.focus(); } catch (_) {} }, 15);
+        };
+
+        drawLeftRail();
+        drawRightCol(!modalState.creatingNewCol && focusSearch);
+        split.appendChild(leftRail);
+        split.appendChild(rightCol);
+        dialog.appendChild(split);
+        return;
+      }
+
+      // Mode 3: Shared / Group Libraries & Quick Staging Targets
+      const sharedPane = el(doc, "div", "zls-dest-single-pane zls-dest-scroll");
+      const sRes = core.filterImportDestinations(catalog, { mode: "shared" });
+
+      sharedPane.appendChild(el(doc, "div", "zls-dest-sec-kicker", "SHARED / GROUP ZOTERO LIBRARIES (" + sRes.sharedCards.length + ")"));
+      if (!sRes.sharedCards.length) {
+        sharedPane.appendChild(el(doc, "div", "zls-sub zls-dest-empty", "No Shared Zotero Group Libraries detected in this Zotero profile."));
+      } else {
+        const grid = el(doc, "div", "zls-dest-shared-grid");
+        for (let i = 0; i < sRes.sharedCards.length; i++) {
+          const sc = sRes.sharedCards[i];
+          const card = el(doc, "div", "zls-dest-shared-card" + (!sc.editable ? " is-readonly" : ""));
+          const top = el(doc, "div", "zls-dest-shared-top");
+          const nameWrap = el(doc, "div", "zls-dest-shared-title-wrap");
+          const gIco = el(doc, "span", "zls-dest-row-ico is-root");
+          gIco.appendChild(createZlsDestSvgIcon(doc, sc.editable ? "users" : "lock", 13));
+          nameWrap.appendChild(gIco);
+          nameWrap.appendChild(el(doc, "span", "zls-dest-shared-name", sc.name));
+          top.appendChild(nameWrap);
+          top.appendChild(el(doc, "span", "zls-dest-stamp " + (sc.editable ? "is-shared" : ""), sc.editable ? "SHARED · WRITABLE" : "READ-ONLY"));
+          card.appendChild(top);
+          card.appendChild(
+            el(doc, "div", "zls-sub", sc.collectionCount + " collection" + (sc.collectionCount === 1 ? "" : "s") + (sc.filesEditable === false ? " · Metadata only" : " · PDF storage enabled"))
+          );
+
+          if (sc.editable) {
+            const acts = el(doc, "div", "zls-row");
+            if (sc.inboxDest) {
+              const bInb = el(
+                doc,
+                "button",
+                "zls-btn is-primary zls-dest-mode-btn" + (sc.inboxDest.destId === modalState.selectedDestId ? " is-active" : "")
+              );
+              bInb.setAttribute("type", "button");
+              bInb.appendChild(createZlsDestSvgIcon(doc, "inbox", 12));
+              bInb.appendChild(el(doc, "span", "", sc.inboxDest.inboxName + (sc.inboxDest.autoCreate ? " (auto)" : "")));
+              bInb.addEventListener("click", () => commitDest(sc.inboxDest));
+              acts.appendChild(bInb);
+            }
+            if (sc.rootDest) {
+              const bRoot = el(
+                doc,
+                "button",
+                "zls-btn zls-dest-mode-btn" + (sc.rootDest.destId === modalState.selectedDestId ? " is-active" : "")
+              );
+              bRoot.setAttribute("type", "button");
+              bRoot.appendChild(createZlsDestSvgIcon(doc, "library", 12));
+              bRoot.appendChild(el(doc, "span", "", "Library Root"));
+              bRoot.addEventListener("click", () => commitDest(sc.rootDest));
+              acts.appendChild(bRoot);
+            }
+            const bCols = el(doc, "button", "zls-btn zls-dest-mode-btn");
+            bCols.setAttribute("type", "button");
+            bCols.appendChild(createZlsDestSvgIcon(doc, "folder", 12));
+            bCols.appendChild(el(doc, "span", "", "Collections (" + sc.collectionCount + ") →"));
+            bCols.addEventListener("click", () => {
+              modalState.selectedScopeId = sc.scopeId;
+              modalState.mode = "tree";
+              paintModal(true);
+            });
+            acts.appendChild(bCols);
+            card.appendChild(acts);
+          }
+          grid.appendChild(card);
+        }
+        sharedPane.appendChild(grid);
+      }
+
+      if (sRes.quickTargets.length > 0) {
+        sharedPane.appendChild(el(doc, "div", "zls-dest-sec-kicker is-mt", "PERSONAL & ACTIVE STAGING TARGETS"));
+        for (let i = 0; i < sRes.quickTargets.length; i++) {
+          renderZlsDestRow(sharedPane, sRes.quickTargets[i]);
+        }
+      }
+      if (sRes.recentTargets.length > 0) {
+        sharedPane.appendChild(el(doc, "div", "zls-dest-sec-kicker is-mt", "RECENT DESTINATIONS"));
+        for (let i = 0; i < sRes.recentTargets.length; i++) {
+          renderZlsDestRow(sharedPane, sRes.recentTargets[i]);
+        }
+      }
+      dialog.appendChild(sharedPane);
+    }
+
+    const hostRoot = doc.getElementById("zls-root") || doc.documentElement;
+    hostRoot.appendChild(backdrop);
+    paintModal(true);
   }
 
   async function importSingleFrontierWork(cand, silentRender) {
@@ -472,6 +1282,7 @@
       const extraTags = [];
       if (state.frontierStudyTag) extraTags.push(state.frontierStudyTag);
       const res = await z.LibrarySentinel.importChasedReference(cand, {
+        libraryID: targetOpts.libraryID,
         collectionID: targetOpts.collectionID,
         targetCollectionMode: targetOpts.targetCollectionMode,
         inboxCollectionName: targetOpts.inboxCollectionName,
@@ -485,6 +1296,8 @@
         const rec = {
           itemID: res.itemID,
           itemKey: res.itemKey || "",
+          libraryID: res.libraryID || targetOpts.libraryID,
+          collectionID: res.collectionID || targetOpts.collectionID || null,
           attachmentID: res.attachmentID || null,
           attachedPdf: Boolean(res.attachedPdf),
           collectionName: res.collectionName || (targetOpts.targetCollectionMode === "root" ? "My Library" : state.scopeLabel || "My Library"),
@@ -699,11 +1512,15 @@
     const z = getZotero();
     if (!z || !state.frontierMd) return;
     try {
+      const targetOpts = resolveFrontierTargetImportOpts();
       const note = new z.Item("note");
-      note.libraryID = z.Libraries.userLibraryID;
+      note.libraryID = targetOpts.libraryID || z.Libraries.userLibraryID;
       const escaped = state.frontierMd.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       note.setNote("<h1>Living Literature Frontier Digest</h1><pre>" + escaped + "</pre>");
       note.addTag("#living-frontier");
+      if (targetOpts.collectionID && typeof note.addToCollection === "function") {
+        try { note.addToCollection(targetOpts.collectionID); } catch (_) {}
+      }
       await note.saveTx();
       state.statusMsg = "Saved Living Frontier Digest as a Zotero Standalone Note.";
       render();
@@ -1301,13 +2118,34 @@
         optRow.appendChild(relLbl);
         cCard.appendChild(optRow);
 
+        const chaserCatalog = buildSentinelDestinationCatalog(true);
+        const chaserDest = resolveSentinelDest(
+          chaserCatalog,
+          state.chaserDestId || state.frontierDestId || (state.collectionID ? "active" : "inbox")
+        );
+        if (chaserDest && !state.chaserDestId) state.chaserDestId = chaserDest.destId;
+
         const impRow = el(doc, "div", "zls-row");
+        impRow.appendChild(el(doc, "span", "zls-frontier-kicker", "IMPORT TO:"));
+        impRow.appendChild(
+          renderZlsDestinationTriggerButton(doc, chaserDest, () => {
+            openSentinelDestinationPickerModal({
+              heading: "Citation Chaser — Select Zotero Destination",
+              includeInbox: true,
+              currentSelection: state.chaserDestId || (chaserDest && chaserDest.destId) || "",
+              onPick: (picked) => {
+                state.chaserDestId = picked.destId;
+                render();
+              },
+            });
+          })
+        );
         const impBtn = el(doc, "button", "zls-btn is-primary", "Import into Zotero");
         impBtn.addEventListener("click", runCitationChaserImport);
         impRow.appendChild(impBtn);
         if (state.chaserImportResult && state.chaserImportResult.itemID) {
           const selBtn = el(doc, "button", "zls-btn", "Select Imported Item");
-          selBtn.addEventListener("click", () => selectInZotero(state.chaserImportResult.itemID));
+          selBtn.addEventListener("click", () => selectInZotero(state.chaserImportResult.itemID, state.chaserImportResult));
           impRow.appendChild(selBtn);
         }
         cCard.appendChild(impRow);
@@ -1327,9 +2165,11 @@
       const selectedSeedItem = sentApi && typeof sentApi.getSelectedZoteroSeedItem === "function"
         ? sentApi.getSelectedZoteroSeedItem()
         : null;
-      const editableCols = sentApi && typeof sentApi.listEditableCollections === "function"
-        ? sentApi.listEditableCollections()
-        : [];
+      const destCatalog = buildSentinelDestinationCatalog(true);
+      const resolvedFrontierDest = resolveSentinelDest(destCatalog, state.frontierDestId || state.frontierTargetMode || "inbox");
+      if (resolvedFrontierDest && !state.frontierDestId) {
+        state.frontierDestId = resolvedFrontierDest.destId;
+      }
       const hasTriage = Boolean(z && z.TaxonomyTriage && z.TaxonomyTriage.api);
 
       const ctrlCard = el(doc, "div", "zls-card zls-frontier-ctrl");
@@ -1499,40 +2339,25 @@
       );
       ctrlCard.appendChild(filterRow);
 
-      // 3. Target Collection Routing & Batch Import Toolbar (when results are loaded)
+      // 3. Target Collection & Shared-Library 3-Mode Destination Bar (when results are loaded)
       if (state.frontierResults.length > 0) {
         const destBar = el(doc, "div", "zls-frontier-dest-bar");
         const destLeft = el(doc, "div", "zls-row");
         destLeft.appendChild(el(doc, "span", "zls-frontier-kicker", "IMPORT TO:"));
-        const targetSel = el(doc, "select", "zls-select");
-        targetSel.setAttribute("title", "Destination Zotero collection for imported Frontier works");
-        const optInbox = el(doc, "option", "", "📥 _Frontier_Inbox (auto-create)");
-        optInbox.setAttribute("value", "inbox");
-        if (state.frontierTargetMode === "inbox") optInbox.selected = true;
-        targetSel.appendChild(optInbox);
-        if (state.collectionID) {
-          const optActive = el(doc, "option", "", "📂 Active Scope (" + (state.scopeLabel || "Collection") + ")");
-          optActive.setAttribute("value", "active");
-          if (state.frontierTargetMode === "active") optActive.selected = true;
-          targetSel.appendChild(optActive);
-        }
-        const optRoot = el(doc, "option", "", "📚 My Library (root)");
-        optRoot.setAttribute("value", "root");
-        if (state.frontierTargetMode === "root") optRoot.selected = true;
-        targetSel.appendChild(optRoot);
-        for (let ci = 0; ci < editableCols.length; ci++) {
-          const col = editableCols[ci];
-          if (String(col.name || "").toLowerCase() === "_frontier_inbox") continue;
-          const optCol = el(doc, "option", "", "📁 " + col.pathLabel);
-          const val = "col:" + col.id;
-          optCol.setAttribute("value", val);
-          if (state.frontierTargetMode === val) optCol.selected = true;
-          targetSel.appendChild(optCol);
-        }
-        targetSel.addEventListener("change", () => {
-          state.frontierTargetMode = targetSel.value || "inbox";
-        });
-        destLeft.appendChild(targetSel);
+        destLeft.appendChild(
+          renderZlsDestinationTriggerButton(doc, resolvedFrontierDest, () => {
+            openSentinelDestinationPickerModal({
+              heading: "Import Frontier Works Into Zotero",
+              includeInbox: true,
+              currentSelection: state.frontierDestId || (resolvedFrontierDest && resolvedFrontierDest.destId) || "",
+              onPick: (picked) => {
+                state.frontierDestId = picked.destId;
+                state.frontierTargetMode = picked.kind === "inbox" ? "inbox" : picked.kind === "root" ? "root" : ("col:" + picked.collectionId);
+                render();
+              },
+            });
+          })
+        );
 
         const oaLbl = el(doc, "label", "zls-check-lbl");
         const oaCb = el(doc, "input");
@@ -1718,7 +2543,7 @@
           const hasPdfReady = Boolean((importedRec && importedRec.attachedPdf) || (existingRec && existingRec.hasPdf));
           if (resolvedItemID) {
             const selBtn = el(doc, "button", "zls-btn is-primary", "Select in Zotero");
-            selBtn.addEventListener("click", () => selectInZotero(resolvedItemID));
+            selBtn.addEventListener("click", () => selectInZotero(resolvedItemID, importedRec));
             cActs.appendChild(selBtn);
             if (hasPdfReady && sentApi && typeof sentApi.openItemPdfInReader === "function") {
               const pdfBtn = el(doc, "button", "zls-btn", "Open PDF");

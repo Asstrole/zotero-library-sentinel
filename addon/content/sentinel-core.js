@@ -16,7 +16,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : typeof window !== "undefined" ? window : this, function () {
   "use strict";
 
-  const CORE_VERSION = "1.2.0";
+  const CORE_VERSION = "1.3.0";
   const SENTINEL_PLUGIN_ID = "zotero-library-sentinel";
 
   const SCHOLARLY_ITEM_TYPES = new Set([
@@ -2437,6 +2437,542 @@
     };
   }
 
+  // ── 3-Mode Zotero Collection & Shared/Group Library Destination Engine ─────
+
+  function foldDestinationSearchText(str) {
+    const raw = String(str || "");
+    const decomposed = typeof raw.normalize === "function" ? raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : raw;
+    return decomposed.toLowerCase().replace(/\s+/g, " ").trim();
+  }
+
+  function buildImportDestinationsCatalog(rawLibraries, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const includeInbox = o.includeInbox !== false;
+    const inboxName = String(o.inboxName || "_Frontier_Inbox").trim() || "_Frontier_Inbox";
+    const inboxLow = inboxName.toLowerCase();
+    const activeTarget = o.activeTarget && typeof o.activeTarget === "object" ? o.activeTarget : null;
+    const activeScopeId = activeTarget && activeTarget.scopeId != null ? String(activeTarget.scopeId).trim() : "";
+    const activeColKey = activeTarget && activeTarget.collectionKey ? String(activeTarget.collectionKey).trim().toUpperCase() : "";
+    const activeColId = activeTarget && activeTarget.collectionId != null && activeTarget.collectionId !== ""
+      ? String(activeTarget.collectionId).trim()
+      : "";
+    const recentList = Array.isArray(o.recentIds) ? o.recentIds.map((x) => String(x || "").trim()).filter(Boolean) : [];
+    const recentRankMap = new Map();
+    for (let ri = 0; ri < recentList.length; ri++) {
+      if (!recentRankMap.has(recentList[ri])) recentRankMap.set(recentList[ri], ri);
+    }
+
+    const inputLibs = Array.isArray(rawLibraries) && rawLibraries.length
+      ? rawLibraries
+      : [{ scopeId: "users/0", name: "My Library", type: "user", editable: true, collections: [] }];
+
+    const libraries = [];
+    const personalLibraries = [];
+    const groupLibraries = [];
+    const editableGroupLibraries = [];
+    const readOnlyGroupLibraries = [];
+    const allDestinations = [];
+    const byDestId = new Map();
+
+    const registerDest = (dest) => {
+      if (recentRankMap.has(dest.destId)) {
+        dest.isRecent = true;
+        dest.recentRank = recentRankMap.get(dest.destId);
+      } else {
+        dest.isRecent = false;
+        dest.recentRank = 9999;
+      }
+      const searchParts = [
+        dest.libraryName,
+        dest.isGroup ? "shared group library" : "personal my library",
+        dest.kind,
+        dest.targetLabel,
+        dest.shortTargetLabel,
+        dest.pathLabel || "",
+        dest.autoCreate ? "auto-create staging inbox" : "",
+      ];
+      dest._searchHay = foldDestinationSearchText(searchParts.filter(Boolean).join(" "));
+      allDestinations.push(dest);
+      byDestId.set(dest.destId, dest);
+      return dest;
+    };
+
+    for (let li = 0; li < inputLibs.length; li++) {
+      const rawLib = inputLibs[li];
+      if (!rawLib || typeof rawLib !== "object") continue;
+      const isGroup =
+        rawLib.type === "group" ||
+        rawLib.isGroup === true ||
+        /^groups\//i.test(String(rawLib.scopeId || rawLib.apiPath || ""));
+      const scopeId = String(
+        rawLib.scopeId != null
+          ? rawLib.scopeId
+          : rawLib.apiPath != null
+          ? rawLib.apiPath
+          : rawLib.libraryID != null
+          ? "lib:" + rawLib.libraryID
+          : isGroup
+          ? "groups/" + li
+          : "users/0"
+      ).trim();
+      const libraryID = rawLib.libraryID != null ? rawLib.libraryID : null;
+      const libraryName = String(rawLib.name || (isGroup ? "Shared Library" : "My Library")).trim() || (isGroup ? "Shared Library" : "My Library");
+      const editable = rawLib.editable !== false;
+      const filesEditable = rawLib.filesEditable !== false;
+      const libItemCount = Number(rawLib.itemCount) || 0;
+
+      const rawCols = Array.isArray(rawLib.collections) ? rawLib.collections : [];
+      const normCols = [];
+      const colByKey = new Map();
+      const colById = new Map();
+
+      for (let ci = 0; ci < rawCols.length; ci++) {
+        const rc = rawCols[ci];
+        if (!rc || typeof rc !== "object") continue;
+        const d = rc.data && typeof rc.data === "object" ? rc.data : rc;
+        if (rc.deleted || d.deleted) continue;
+        const key = d.key ? String(d.key).trim().toUpperCase() : (rc.key ? String(rc.key).trim().toUpperCase() : "");
+        const id = rc.id != null ? rc.id : (d.id != null ? d.id : null);
+        if (!key && id == null) continue;
+        const rawParent =
+          d.parentCollection !== undefined && d.parentCollection !== false
+            ? d.parentCollection
+            : rc.parentKey !== undefined && rc.parentKey !== false
+            ? rc.parentKey
+            : rc.parentCollection !== undefined && rc.parentCollection !== false
+            ? rc.parentCollection
+            : "";
+        const parentKey = rawParent ? String(rawParent).trim().toUpperCase() : "";
+        const parentId = rc.parentID != null ? rc.parentID : (d.parentID != null ? d.parentID : null);
+        const name = String(d.name || rc.name || key || id).trim() || String(key || id);
+        const itemCount = Number(rc.totalCount != null ? rc.totalCount : rc.itemCount != null ? rc.itemCount : (rc.meta && rc.meta.numItems) || 0) || 0;
+        const colEntry = {
+          id,
+          key,
+          token: key || String(id),
+          name,
+          parentKey,
+          parentId,
+          itemCount,
+          totalCount: itemCount,
+          children: [],
+          pathLabel: name,
+          depth: 0,
+        };
+        normCols.push(colEntry);
+        if (key) colByKey.set(key, colEntry);
+        if (id != null) colById.set(String(id), colEntry);
+      }
+
+      // Link parent/child collection hierarchy
+      const rootNodes = [];
+      for (let ci = 0; ci < normCols.length; ci++) {
+        const node = normCols[ci];
+        const parent =
+          (node.parentKey && colByKey.get(node.parentKey)) ||
+          (node.parentId != null && colById.get(String(node.parentId))) ||
+          null;
+        if (parent && parent !== node) {
+          parent.children.push(node);
+        } else {
+          rootNodes.push(node);
+        }
+      }
+
+      const sortTree = (nodes, prefix, depth, visited) => {
+        nodes.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+        let sum = 0;
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          const guardKey = n.token;
+          if (visited.has(guardKey)) continue;
+          visited.add(guardKey);
+          n.depth = depth;
+          n.pathLabel = prefix ? (prefix + " / " + n.name) : n.name;
+          if (n.children.length > 0) {
+            const childSum = sortTree(n.children, n.pathLabel, depth + 1, visited);
+            if (!n.totalCount && childSum > 0) n.totalCount = childSum;
+          }
+          sum += n.totalCount || 0;
+        }
+        return sum;
+      };
+      sortTree(rootNodes, "", 0, new Set());
+
+      let existingInbox = null;
+      for (let ci = 0; ci < rootNodes.length; ci++) {
+        if (rootNodes[ci].name.toLowerCase() === inboxLow) {
+          existingInbox = rootNodes[ci];
+          break;
+        }
+      }
+      if (!existingInbox) {
+        for (let ci = 0; ci < normCols.length; ci++) {
+          if (normCols[ci].name.toLowerCase() === inboxLow) {
+            existingInbox = normCols[ci];
+            break;
+          }
+        }
+      }
+
+      let inboxDest = null;
+      let rootDest = null;
+      const libColDests = [];
+
+      if (editable) {
+        if (includeInbox) {
+          const isActInbox = Boolean(
+            existingInbox &&
+            activeScopeId === scopeId &&
+            ((activeColKey && existingInbox.key === activeColKey) ||
+              (activeColId && existingInbox.id != null && String(existingInbox.id) === activeColId))
+          );
+          inboxDest = registerDest({
+            destId: scopeId + "::inbox",
+            kind: "inbox",
+            scopeId,
+            libraryID,
+            libraryName,
+            isGroup,
+            editable: true,
+            filesEditable,
+            inboxName,
+            inboxExists: Boolean(existingInbox),
+            autoCreate: !existingInbox,
+            collectionKey: existingInbox ? existingInbox.key : "",
+            collectionId: existingInbox ? existingInbox.id : null,
+            itemCount: existingInbox ? (existingInbox.totalCount || 0) : 0,
+            isActiveScope: isActInbox,
+            targetLabel: existingInbox ? inboxName : (inboxName + " (auto-create)"),
+            shortTargetLabel: inboxName,
+            pathLabel: existingInbox ? existingInbox.pathLabel : inboxName,
+            fullLabel: isGroup ? (libraryName + " / " + inboxName) : inboxName,
+          });
+        }
+
+        const isActRoot = Boolean(activeScopeId === scopeId && !activeColKey && !activeColId);
+        rootDest = registerDest({
+          destId: scopeId + "::root",
+          kind: "root",
+          scopeId,
+          libraryID,
+          libraryName,
+          isGroup,
+          editable: true,
+          filesEditable,
+          collectionKey: "",
+          collectionId: null,
+          itemCount: libItemCount,
+          isActiveScope: isActRoot,
+          targetLabel: "Library Root (Unfiled)",
+          shortTargetLabel: "Library Root",
+          pathLabel: "",
+          fullLabel: libraryName + " (Root)",
+        });
+
+        const flattenTreeDests = (nodes) => {
+          for (let i = 0; i < nodes.length; i++) {
+            const n = nodes[i];
+            const skipTopInbox = Boolean(includeInbox && existingInbox && n === existingInbox && n.children.length === 0);
+            if (!skipTopInbox) {
+              const isActCol = Boolean(
+                activeScopeId === scopeId &&
+                ((activeColKey && n.key === activeColKey) ||
+                  (activeColId && n.id != null && String(n.id) === activeColId))
+              );
+              const d = registerDest({
+                destId: scopeId + "::col:" + n.token,
+                kind: "collection",
+                scopeId,
+                libraryID,
+                libraryName,
+                isGroup,
+                editable: true,
+                filesEditable,
+                collectionKey: n.key,
+                collectionId: n.id,
+                name: n.name,
+                pathLabel: n.pathLabel,
+                depth: n.depth,
+                itemCount: n.totalCount || 0,
+                isActiveScope: isActCol,
+                targetLabel: n.pathLabel,
+                shortTargetLabel: n.name,
+                fullLabel: libraryName + " / " + n.pathLabel,
+              });
+              n.destId = d.destId;
+              n.isActiveScope = isActCol;
+              libColDests.push(d);
+            } else if (inboxDest) {
+              n.destId = inboxDest.destId;
+            }
+            if (n.children.length > 0) flattenTreeDests(n.children);
+          }
+        };
+        flattenTreeDests(rootNodes);
+      }
+
+      const displayTreeNodes = includeInbox && existingInbox
+        ? rootNodes.filter((n) => !(n === existingInbox && n.children.length === 0))
+        : rootNodes;
+
+      const libRec = {
+        scopeId,
+        libraryID,
+        name: libraryName,
+        type: isGroup ? "group" : "user",
+        isGroup,
+        editable,
+        filesEditable,
+        itemCount: libItemCount,
+        collectionCount: normCols.length,
+        treeNodes: displayTreeNodes,
+        allCollections: normCols,
+        inboxDest,
+        rootDest,
+        collectionDests: libColDests,
+      };
+      libraries.push(libRec);
+      if (isGroup) {
+        groupLibraries.push(libRec);
+        if (editable) editableGroupLibraries.push(libRec);
+        else readOnlyGroupLibraries.push(libRec);
+      } else {
+        personalLibraries.push(libRec);
+      }
+    }
+
+    const activeDestination = allDestinations.find((d) => d.isActiveScope) || null;
+    const recentDestinations = recentList
+      .map((id) => byDestId.get(id))
+      .filter(Boolean);
+
+    const primaryPersonal = personalLibraries.find((l) => l.editable) || libraries.find((l) => l.editable) || null;
+    const defaultDestination =
+      (primaryPersonal && (primaryPersonal.inboxDest || primaryPersonal.rootDest)) ||
+      allDestinations[0] ||
+      null;
+
+    return {
+      inboxName,
+      includeInbox,
+      libraries,
+      personalLibraries,
+      groupLibraries,
+      editableGroupLibraries,
+      readOnlyGroupLibraries,
+      allDestinations,
+      byDestId,
+      recentDestinations,
+      activeDestination,
+      defaultDestination,
+    };
+  }
+
+  function resolveImportDestination(catalog, selection, fallbackScopeId) {
+    if (!catalog || !Array.isArray(catalog.allDestinations) || !catalog.allDestinations.length) {
+      return null;
+    }
+    const prefScope = String(fallbackScopeId || (catalog.defaultDestination && catalog.defaultDestination.scopeId) || "users/0").trim();
+    if (!selection) {
+      const scopedLib = catalog.libraries.find((l) => l.scopeId === prefScope && l.editable);
+      return (scopedLib && (scopedLib.inboxDest || scopedLib.rootDest)) || catalog.defaultDestination;
+    }
+    if (typeof selection === "object") {
+      if (selection.destId && catalog.byDestId.has(selection.destId)) {
+        return catalog.byDestId.get(selection.destId);
+      }
+      const sc = String(selection.scopeId || selection.libraryScope || prefScope).trim();
+      const k = String(selection.kind || selection.mode || "inbox").trim();
+      if (k === "inbox" && catalog.byDestId.has(sc + "::inbox")) return catalog.byDestId.get(sc + "::inbox");
+      if (k === "root" && catalog.byDestId.has(sc + "::root")) return catalog.byDestId.get(sc + "::root");
+      if (k === "active" && catalog.activeDestination) return catalog.activeDestination;
+      const tok = selection.collectionKey
+        ? String(selection.collectionKey).trim().toUpperCase()
+        : selection.collectionId != null
+        ? String(selection.collectionId).trim()
+        : "";
+      if (tok && catalog.byDestId.has(sc + "::col:" + tok)) return catalog.byDestId.get(sc + "::col:" + tok);
+    }
+
+    const raw = String(selection).trim();
+    if (catalog.byDestId.has(raw)) return catalog.byDestId.get(raw);
+    if (raw === "active" && catalog.activeDestination) return catalog.activeDestination;
+    if (raw === "inbox") {
+      return catalog.byDestId.get(prefScope + "::inbox") || catalog.defaultDestination;
+    }
+    if (raw === "root") {
+      return catalog.byDestId.get(prefScope + "::root") || catalog.defaultDestination;
+    }
+    if (raw.indexOf("col:") === 0) {
+      const tok = raw.slice(4).trim();
+      const tokUp = tok.toUpperCase();
+      if (catalog.byDestId.has(prefScope + "::col:" + tokUp)) return catalog.byDestId.get(prefScope + "::col:" + tokUp);
+      if (catalog.byDestId.has(prefScope + "::col:" + tok)) return catalog.byDestId.get(prefScope + "::col:" + tok);
+      const anyHit = catalog.allDestinations.find(
+        (d) => d.kind === "collection" && (d.collectionKey === tokUp || String(d.collectionId) === tok)
+      );
+      if (anyHit) return anyHit;
+    }
+    return catalog.defaultDestination;
+  }
+
+  function filterImportDestinations(catalog, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    if (!catalog) return { mode: "search", items: [], treeEntries: [], selectedLibrary: null, sharedCards: [], quickTargets: [], recentTargets: [] };
+    const mode = o.mode === "tree" || o.mode === "shared" ? o.mode : "search";
+    const qFold = foldDestinationSearchText(o.query || "");
+    const qTokens = qFold ? qFold.split(" ").filter(Boolean) : [];
+
+    const matchesQuery = (hay) => {
+      if (!qTokens.length) return true;
+      for (let i = 0; i < qTokens.length; i++) {
+        if (hay.indexOf(qTokens[i]) === -1) return false;
+      }
+      return true;
+    };
+
+    if (mode === "search") {
+      const matched = catalog.allDestinations.filter((d) => matchesQuery(d._searchHay));
+      matched.sort((a, b) => {
+        if (!qTokens.length) {
+          if (a.isActiveScope !== b.isActiveScope) return a.isActiveScope ? -1 : 1;
+          if (a.isRecent !== b.isRecent) return a.isRecent ? -1 : 1;
+          if (a.isRecent && b.isRecent && a.recentRank !== b.recentRank) return a.recentRank - b.recentRank;
+          const rankKind = (d) => {
+            if (!d.isGroup && d.kind === "inbox") return 0;
+            if (d.isGroup && d.kind === "inbox") return 1;
+            if (d.isGroup && d.kind === "root") return 2;
+            if (!d.isGroup && d.kind === "root") return 3;
+            return d.isGroup ? 4 : 5;
+          };
+          const rkA = rankKind(a);
+          const rkB = rankKind(b);
+          if (rkA !== rkB) return rkA - rkB;
+        } else {
+          const exactNameA = foldDestinationSearchText(a.shortTargetLabel || "") === qFold || foldDestinationSearchText(a.libraryName) === qFold ? 0 : 1;
+          const exactNameB = foldDestinationSearchText(b.shortTargetLabel || "") === qFold || foldDestinationSearchText(b.libraryName) === qFold ? 0 : 1;
+          if (exactNameA !== exactNameB) return exactNameA - exactNameB;
+          if (a.kind !== b.kind) {
+            const kr = { inbox: 0, root: 1, collection: 2 };
+            if ((kr[a.kind] ?? 3) !== (kr[b.kind] ?? 3)) return (kr[a.kind] ?? 3) - (kr[b.kind] ?? 3);
+          }
+        }
+        if (a.libraryName !== b.libraryName) return a.libraryName.localeCompare(b.libraryName);
+        return String(a.targetLabel || "").localeCompare(String(b.targetLabel || ""), undefined, { numeric: true, sensitivity: "base" });
+      });
+      return { mode, items: matched };
+    }
+
+    if (mode === "tree") {
+      const requestedScope = String(o.selectedScopeId || "").trim();
+      const selectedLibrary =
+        catalog.libraries.find((l) => l.scopeId === requestedScope) ||
+        catalog.personalLibraries[0] ||
+        catalog.libraries[0] ||
+        null;
+      const filterNodes = (nodes) => {
+        const out = [];
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          const hay = foldDestinationSearchText(n.name + " " + n.pathLabel);
+          const selfOk = matchesQuery(hay);
+          const childHits = n.children && n.children.length ? filterNodes(n.children) : [];
+          if (selfOk || childHits.length > 0) {
+            out.push({
+              node: n,
+              children: selfOk && !qTokens.length
+                ? (n.children || []).map((c) => ({ node: c, children: null, autoExpand: false }))
+                : (childHits.length > 0 ? childHits : (selfOk ? (n.children || []).map((c) => ({ node: c, children: null, autoExpand: false })) : [])),
+              autoExpand: Boolean(qTokens.length > 0 && childHits.length > 0),
+            });
+          }
+        }
+        return out;
+      };
+      const treeEntries = selectedLibrary ? filterNodes(selectedLibrary.treeNodes || []) : [];
+      return {
+        mode,
+        selectedLibrary,
+        treeEntries,
+      };
+    }
+
+    // Mode 3: "shared" — Shared/Group Libraries + Quick Staging Targets + Recent
+    const sharedCards = catalog.groupLibraries
+      .filter((g) => !qTokens.length || matchesQuery(foldDestinationSearchText(g.name + " shared group library")))
+      .map((g) => ({
+        scopeId: g.scopeId,
+        libraryID: g.libraryID,
+        name: g.name,
+        editable: g.editable,
+        filesEditable: g.filesEditable,
+        itemCount: g.itemCount,
+        collectionCount: g.collectionCount,
+        inboxDest: g.inboxDest,
+        rootDest: g.rootDest,
+        topCollections: (g.collectionDests || []).slice(0, 4),
+      }));
+
+    const quickTargets = [];
+    if (catalog.activeDestination && matchesQuery(catalog.activeDestination._searchHay)) {
+      quickTargets.push(catalog.activeDestination);
+    }
+    for (let i = 0; i < catalog.personalLibraries.length; i++) {
+      const pl = catalog.personalLibraries[i];
+      if (pl.inboxDest && !quickTargets.includes(pl.inboxDest) && matchesQuery(pl.inboxDest._searchHay)) {
+        quickTargets.push(pl.inboxDest);
+      }
+      if (pl.rootDest && !quickTargets.includes(pl.rootDest) && matchesQuery(pl.rootDest._searchHay)) {
+        quickTargets.push(pl.rootDest);
+      }
+    }
+    const recentTargets = (catalog.recentDestinations || []).filter((d) => matchesQuery(d._searchHay));
+    return {
+      mode,
+      sharedCards,
+      quickTargets,
+      recentTargets,
+    };
+  }
+
+  function formatDestinationButtonParts(dest) {
+    if (!dest) {
+      return {
+        scopeBadge: "My Library",
+        isGroup: false,
+        kind: "inbox",
+        targetText: "_Frontier_Inbox (auto-create)",
+        autoCreate: true,
+        tooltip: "Import destination: My Library / _Frontier_Inbox (click to browse Collections & Shared Libraries)",
+      };
+    }
+    const scopeBadge = dest.isGroup ? dest.libraryName : (dest.libraryName || "My Library");
+    let targetText = dest.targetLabel || dest.shortTargetLabel || "Library Root";
+    if (dest.kind === "inbox") {
+      targetText = dest.autoCreate ? (dest.inboxName + " (auto-create)") : dest.inboxName;
+    } else if (dest.kind === "root") {
+      targetText = "Library Root";
+    } else if (dest.kind === "collection") {
+      targetText = dest.pathLabel || dest.name || dest.targetLabel;
+    }
+    return {
+      scopeBadge,
+      isGroup: Boolean(dest.isGroup),
+      kind: dest.kind,
+      targetText,
+      autoCreate: Boolean(dest.autoCreate),
+      filesEditable: dest.filesEditable !== false,
+      tooltip:
+        "Destination: " +
+        scopeBadge +
+        (dest.isGroup ? " (Shared Zotero Library)" : "") +
+        " ▸ " +
+        targetText +
+        " — Click to open 3-Mode Collection & Shared Library Browser",
+    };
+  }
+
   return {
     CORE_VERSION,
     SENTINEL_PLUGIN_ID,
@@ -2473,5 +3009,10 @@
     lintAttachmentFilenames,
     buildSampleHygieneItems,
     buildSampleHygieneAudit,
+    foldDestinationSearchText,
+    buildImportDestinationsCatalog,
+    resolveImportDestination,
+    filterImportDestinations,
+    formatDestinationButtonParts,
   };
 });

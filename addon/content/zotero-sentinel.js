@@ -8,7 +8,7 @@
 
   const PREF_PREFIX = "extensions.zotero.library-sentinel.";
   const PLUGIN_ID = "zotero-library-sentinel";
-  const DEFAULT_VERSION = "1.3.7";
+  const DEFAULT_VERSION = "1.3.8";
   const XHTML_NS = "http://www.w3.org/1999/xhtml";
   const MENU_CLASS = "zls-injected-menu";
   const PANE_SECTION_ID = "library-sentinel-pane";
@@ -1046,6 +1046,11 @@
       }
     }
 
+    const libObj = Zotero.Libraries && typeof Zotero.Libraries.get === "function" ? Zotero.Libraries.get(libID) : null;
+    const isGroupLib = Boolean(libObj && libObj.libraryType === "group");
+    const libName = String((libObj && libObj.name) || (libID === Zotero.Libraries.userLibraryID ? "My Library" : "Shared Library"));
+    const canAttachFiles = Boolean(!libObj || libObj.filesEditable !== false);
+
     let resolvedCollectionID = o.collectionID || null;
     let resolvedCollectionName = "";
     if (!resolvedCollectionID && o.targetCollectionMode === "inbox") {
@@ -1060,6 +1065,9 @@
         if (colObj && colObj.name) resolvedCollectionName = colObj.name;
       } catch (_) {}
     }
+    const displayCollectionName = isGroupLib
+      ? (resolvedCollectionName ? (libName + " / " + resolvedCollectionName) : (libName + " (Root)"))
+      : (resolvedCollectionName || libName);
 
     const newItem = new Zotero.Item(plan.itemType || "journalArticle");
     newItem.libraryID = libID;
@@ -1119,7 +1127,9 @@
     let attachedPdf = false;
     let attachmentID = null;
     let pdfError = "";
-    if (o.attachOaPdf !== false && plan.oaPdfUrl && Zotero.Attachments && typeof Zotero.Attachments.importFromURL === "function") {
+    if (o.attachOaPdf !== false && plan.oaPdfUrl && !canAttachFiles) {
+      pdfError = "Target shared library does not permit file attachments.";
+    } else if (o.attachOaPdf !== false && canAttachFiles && plan.oaPdfUrl && Zotero.Attachments && typeof Zotero.Attachments.importFromURL === "function") {
       try {
         const createdAtt = await Zotero.Attachments.importFromURL({
           url: plan.oaPdfUrl,
@@ -1161,8 +1171,11 @@
       ok: true,
       itemID: newItem.id,
       itemKey: newItem.key || "",
+      libraryID: libID,
+      libraryName: libName,
+      isGroupLibrary: isGroupLib,
       collectionID: resolvedCollectionID,
-      collectionName: resolvedCollectionName,
+      collectionName: displayCollectionName,
       attachedPdf,
       attachmentID,
       pdfError,
@@ -1206,6 +1219,107 @@
       out.sort((a, b) => a.pathLabel.localeCompare(b.pathLabel));
     } catch (_) {}
     return out;
+  }
+
+  function listDestinationLibraries() {
+    const libsOut = [];
+    try {
+      const buildLibEntry = (libID, name, isGroup, groupID) => {
+        if (!libID) return;
+        const libObj = Zotero.Libraries && typeof Zotero.Libraries.get === "function" ? Zotero.Libraries.get(libID) : null;
+        const editable = isLibraryEditable(libID, Zotero);
+        const filesEditable = Boolean(!libObj || libObj.filesEditable !== false);
+        const rawCols = Zotero.Collections && typeof Zotero.Collections.getByLibrary === "function"
+          ? (Zotero.Collections.getByLibrary(libID, true) || [])
+          : [];
+        const cols = [];
+        for (let i = 0; i < rawCols.length; i++) {
+          const c = rawCols[i];
+          if (!c || c.deleted || !c.id) continue;
+          let itemCount = 0;
+          try {
+            if (typeof c.getChildItems === "function") {
+              const childIds = c.getChildItems(true);
+              itemCount = Array.isArray(childIds) ? childIds.length : 0;
+            }
+          } catch (_) {}
+          cols.push({
+            id: Number(c.id),
+            key: String(c.key || ""),
+            name: String(c.name || ""),
+            parentKey: c.parentKey ? String(c.parentKey) : "",
+            itemCount,
+          });
+        }
+        libsOut.push({
+          scopeId: "lib:" + Number(libID),
+          libraryID: Number(libID),
+          groupID: groupID != null ? Number(groupID) : null,
+          name: String(name || (libObj && libObj.name) || (isGroup ? ("Group " + libID) : "My Library")),
+          type: isGroup ? "group" : "user",
+          editable: Boolean(editable),
+          filesEditable,
+          itemCount: 0,
+          collections: cols,
+        });
+      };
+
+      const userLibID = Zotero.Libraries ? Zotero.Libraries.userLibraryID : 1;
+      buildLibEntry(userLibID, "My Library", false, null);
+
+      const groups = Zotero.Groups && typeof Zotero.Groups.getAll === "function" ? (Zotero.Groups.getAll() || []) : [];
+      for (let gi = 0; gi < groups.length; gi++) {
+        const g = groups[gi];
+        if (!g || !g.libraryID) continue;
+        buildLibEntry(g.libraryID, g.name, true, g.id != null ? g.id : null);
+      }
+    } catch (_) {}
+    return JSON.parse(JSON.stringify(libsOut));
+  }
+
+  async function createCollectionInLibrary(libraryID, name, parentKey) {
+    const cleanName = String(name || "").trim();
+    const libID = Number(libraryID) || resolveScopeLibraryID();
+    if (!cleanName || !isLibraryEditable(libID, Zotero) || !Zotero.Collection) {
+      return { ok: false, error: "Cannot create collection in target library." };
+    }
+    try {
+      const col = new Zotero.Collection();
+      col.libraryID = libID;
+      col.name = cleanName;
+      if (parentKey) col.parentKey = String(parentKey);
+      await col.saveTx();
+      return {
+        ok: true,
+        id: Number(col.id),
+        key: String(col.key || ""),
+        name: cleanName,
+        libraryID: Number(libID),
+      };
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err) };
+    }
+  }
+
+  function getRecentImportDestinations() {
+    try {
+      const raw = String(getPref("recentDestinationsJson", "[]") || "[]");
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr.map((x) => String(x || "").trim()).filter(Boolean) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function recordRecentImportDestination(destId) {
+    const clean = String(destId || "").trim();
+    if (!clean) return;
+    try {
+      const prev = getRecentImportDestinations();
+      const next = [clean].concat(prev.filter((x) => x && x !== clean)).slice(0, 8);
+      setPref("recentDestinationsJson", JSON.stringify(next));
+      setPref("lastFrontierDestId", clean);
+    } catch (_) {}
   }
 
   async function ensureFrontierInboxCollection(inboxName, libraryID) {
@@ -2550,7 +2664,7 @@
     } catch (_) {}
     const doc = win.document;
     if (!doc) return;
-    for (const id of ["aa-zdoc-lightbox-backdrop", "aa-zpipe-backdrop", "aa-zcart-backdrop", "aa-zcomp-backdrop", "aa-zdoc-backdrop", "aa-zchron-guide-backdrop", "aa-zsguide-backdrop"]) {
+    for (const id of ["zls-dest-modal-backdrop", "aa-zdoc-lightbox-backdrop", "aa-zpipe-backdrop", "aa-zcart-backdrop", "aa-zcomp-backdrop", "aa-zdoc-backdrop", "aa-zchron-guide-backdrop", "aa-zsguide-backdrop"]) {
       try {
         const el = doc.getElementById(id);
         if (el) {
@@ -2564,6 +2678,7 @@
   Zotero.LibrarySentinel = {
     core,
     getPref,
+    setPref,
     auditLibrary,
     getCachedAuditItems: () => _cachedAuditItems.slice(),
     applyApa7TitleToItem,
@@ -2572,6 +2687,10 @@
     searchCitationChaser,
     importChasedReference,
     listEditableCollections,
+    listDestinationLibraries,
+    createCollectionInLibrary,
+    getRecentImportDestinations,
+    recordRecentImportDestination,
     ensureFrontierInboxCollection,
     getActiveStudyFrontierSeeds,
     getSelectedZoteroSeedItem,

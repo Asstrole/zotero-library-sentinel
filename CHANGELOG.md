@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.3.8] - 2026-12-30
+
+- 3-Mode Zotero Collection & Shared/Group Library Destination Browser (Search All, Library Tree + New Collection, Shared & Quick cards) across Living Frontier and Citation Chaser with cross-library Select in Zotero switching.
+
 ## [1.3.7] - 2026-12-29
 
 - Avionics Cockpit Hygiene arc gauge, underlined channel tabs, Living Frontier LED rockers & editorial venue cards, and Battery 05 fixes.

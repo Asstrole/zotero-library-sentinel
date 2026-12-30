@@ -59,8 +59,8 @@ test("zotero-sentinel pure helpers normalize items and plan non-destructive Extr
 });
 
 test("Citation Chaser helpers parse refs, build bare lookup URLs, normalize candidates, and plan imports", () => {
-  assert.equal(core.CORE_VERSION, "1.2.0");
-  assert.equal(adapter.DEFAULT_VERSION, "1.3.7");
+  assert.equal(core.CORE_VERSION, "1.3.0");
+  assert.equal(adapter.DEFAULT_VERSION, "1.3.8");
 
   const parsedDoi = core.parseSelectedReferenceText(
     "[14] Newman, G. E., & Bloom, P. (2012). Art and authen-\nticity: The importance of originals in judgments of value. doi:10.1037/a0026035."
@@ -337,4 +337,51 @@ test("B5-S2-F01 & B5-S2-F09: non-journal Zotero Web API v3 container field mappi
     },
   ], { deduplicate: true });
   assert.equal(deduped.length, 1, "Zenodo version variants should collapse to 1 canonical card");
+});
+
+test("3-Mode Zotero Destination Catalog supports Personal + Shared Group Libraries in Zotero Desktop", () => {
+  const catalog = core.buildImportDestinationsCatalog(
+    [
+      {
+        scopeId: "lib:1",
+        libraryID: 1,
+        name: "My Library",
+        type: "user",
+        editable: true,
+        collections: [{ id: 10, key: "AAA11111", name: "Core Theory", parentKey: "" }],
+      },
+      {
+        scopeId: "lib:2",
+        libraryID: 2,
+        name: "LabGroup",
+        type: "group",
+        editable: true,
+        collections: [],
+      },
+      {
+        scopeId: "lib:3",
+        libraryID: 3,
+        name: "SeminarArchive",
+        type: "group",
+        editable: true,
+        collections: [{ id: 31, key: "BBB22222", name: "Shared Docs", parentKey: "" }],
+      },
+    ],
+    { includeInbox: true, activeTarget: { scopeId: "lib:1", collectionId: 10 } }
+  );
+
+  assert.equal(catalog.editableGroupLibraries.length, 2);
+  const devRoot = core.resolveImportDestination(catalog, "lib:2::root");
+  assert.equal(devRoot.libraryID, 2);
+  assert.equal(devRoot.isGroup, true);
+  assert.equal(devRoot.libraryName, "LabGroup");
+
+  const activeResolved = core.resolveImportDestination(catalog, "active", "lib:1");
+  assert.equal(activeResolved.collectionId, 10);
+  assert.equal(activeResolved.libraryName, "My Library");
+
+  const jbSearch = core.filterImportDestinations(catalog, { mode: "search", query: "seminar shared docs" });
+  assert.equal(jbSearch.items.length, 1);
+  assert.equal(jbSearch.items[0].collectionKey, "BBB22222");
+  assert.equal(jbSearch.items[0].libraryID, 3);
 });
