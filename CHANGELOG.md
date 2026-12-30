@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.3.11] - 2026-12-31
+
+- Dual-Open ([Open PDF | ⧉]) standalone Reader window pop-out clusters across Hygiene & Duplicate rows, 12-workspace L3 Synthesis Matrix Suite Menu integration, and cross-iframe Orb positioning parity.
+
 ## [1.3.10] - 2026-12-30
 
 - Unconditional IMPORT TO 3-mode destination bar & sticky header on Living Frontier, ChromeWindow openWindow safety guard, Zotero 7-11 FilePicker Share Kit .zip export, and live colorScheme Light-Mode status bar & menu sync.

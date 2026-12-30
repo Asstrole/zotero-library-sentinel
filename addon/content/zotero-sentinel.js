@@ -8,7 +8,7 @@
 
   const PREF_PREFIX = "extensions.zotero.library-sentinel.";
   const PLUGIN_ID = "zotero-library-sentinel";
-  const DEFAULT_VERSION = "1.3.10";
+  const DEFAULT_VERSION = "1.3.11";
   const XHTML_NS = "http://www.w3.org/1999/xhtml";
   const MENU_CLASS = "zls-injected-menu";
   const PANE_SECTION_ID = "library-sentinel-pane";
@@ -1417,10 +1417,22 @@
     };
   }
 
-  async function openItemPdfInReader(itemID, preferredAttachmentID) {
+  async function openItemPdfInReader(itemID, preferredAttachmentID, opts = {}) {
+    const openInWin = Boolean(opts && opts.openInWindow);
+    const openAtt = async (attId) => {
+      if (!attId) return false;
+      const pgz = Zotero.AporiaPipelineGuideZotero || null;
+      if (openInWin && pgz && typeof pgz.openZoteroPdfTarget === "function") {
+        return await pgz.openZoteroPdfTarget(attId, { openInWindow: true });
+      }
+      if (Zotero.Reader && typeof Zotero.Reader.open === "function") {
+        await Zotero.Reader.open(attId, undefined, openInWin ? { openInWindow: true } : undefined);
+        return true;
+      }
+      return false;
+    };
     try {
-      if (preferredAttachmentID && Zotero.Reader && typeof Zotero.Reader.open === "function") {
-        await Zotero.Reader.open(preferredAttachmentID);
+      if (preferredAttachmentID && await openAtt(preferredAttachmentID)) {
         return true;
       }
       if (!itemID || !Zotero.Items) return false;
@@ -1434,8 +1446,7 @@
           ? await Zotero.Items.getAsync(attIds[i])
           : Zotero.Items.get(attIds[i]);
         if (att && !att.deleted && typeof att.isPDFAttachment === "function" && att.isPDFAttachment()) {
-          if (Zotero.Reader && typeof Zotero.Reader.open === "function") {
-            await Zotero.Reader.open(att.id);
+          if (await openAtt(att.id)) {
             return true;
           }
         }

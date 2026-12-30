@@ -79,7 +79,7 @@ function loadSentinelRuntime(zoteroMock, servicesMock) {
 }
 
 test("W2-FA-60: DEFAULT_VERSION matches addon/manifest.json (1.3.0)", () => {
-  assert.equal(sentinelAdapter.DEFAULT_VERSION, "1.3.10");
+  assert.equal(sentinelAdapter.DEFAULT_VERSION, "1.3.11");
   assert.equal(sentinelAdapter.DEFAULT_VERSION, manifest.version);
 });
 

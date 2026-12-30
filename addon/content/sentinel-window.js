@@ -2550,6 +2550,14 @@
               const pdfBtn = el(doc, "button", "zls-btn", "Open PDF");
               pdfBtn.addEventListener("click", () => sentApi.openItemPdfInReader(resolvedItemID, importedRec && importedRec.attachmentID));
               cActs.appendChild(pdfBtn);
+              if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.pairZoteroButtonWithPopout === "function") {
+                AporiaPipelineGuideZotero.pairZoteroButtonWithPopout(
+                  doc,
+                  pdfBtn,
+                  () => sentApi.openItemPdfInReader(resolvedItemID, importedRec && importedRec.attachmentID, { openInWindow: true }),
+                  { title: "Open PDF in a standalone Zotero Reader window" }
+                );
+              }
             }
             if (hasPdfReady && hasTriage && sentApi && typeof sentApi.openItemInTaxonomyTriage === "function") {
               const triBtn = el(doc, "button", "zls-btn", "🧠 Triage PDF");
