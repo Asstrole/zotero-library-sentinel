@@ -1068,9 +1068,31 @@
       const k = fieldKeys[i];
       const v = plan.fields[k];
       if (!v) continue;
-      if (k === "publicationTitle" && plan.itemType === "bookSection") {
-        try { newItem.setField("bookTitle", v); } catch (_) {}
-        continue;
+      if (k === "publicationTitle") {
+        if (plan.itemType === "bookSection") {
+          try { newItem.setField("bookTitle", v); } catch (_) {}
+          continue;
+        }
+        if (plan.itemType === "conferencePaper") {
+          try { newItem.setField("proceedingsTitle", v); } catch (_) {}
+          continue;
+        }
+        if (plan.itemType === "preprint") {
+          try { newItem.setField("repository", v); } catch (_) {}
+          continue;
+        }
+        if (plan.itemType === "report") {
+          try { newItem.setField("institution", v); } catch (_) {}
+          continue;
+        }
+        if (plan.itemType === "thesis") {
+          try { newItem.setField("university", v); } catch (_) {}
+          continue;
+        }
+        if (plan.itemType === "webpage") {
+          try { newItem.setField("websiteTitle", v); } catch (_) {}
+          continue;
+        }
       }
       if ((k === "publicationTitle" || k === "volume" || k === "issue") && plan.itemType === "book") {
         continue;
@@ -1124,6 +1146,16 @@
         linkedRelation = true;
       } catch (_) {}
     }
+
+    try {
+      const normImported = normalizeZoteroItem(newItem, Zotero);
+      if (normImported) {
+        if (attachedPdf) normImported.hasPdf = true;
+        const existingIdx = _cachedAuditItems.findIndex((x) => x && (x.itemID === newItem.id || (newItem.key && x.key === newItem.key)));
+        if (existingIdx >= 0) _cachedAuditItems[existingIdx] = normImported;
+        else _cachedAuditItems.push(normImported);
+      }
+    } catch (_) {}
 
     return {
       ok: true,
@@ -1955,11 +1987,22 @@
           });
           rightCluster.appendChild(helpBtn);
 
+          const pgZlsOrb = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || Zotero?.AporiaPipelineGuideZotero || null;
+          const unifiedOrbTip = (pgZlsOrb && pgZlsOrb.ZOTERO_UNIFIED_ORB_TIP) || "Aporia Atelier — Click for Suite Cockpit & Plugins · Right-click for Organon Suite Doctor";
           const aaMark = mk("button", "zls-pane-aa-mark");
           aaMark.setAttribute("type", "button");
-          const hasTriageCc = Boolean(Zotero.TaxonomyTriage && Zotero.TaxonomyTriage.api && typeof Zotero.TaxonomyTriage.api.openCommandCenterWindow === "function");
-          aaMark.setAttribute("title", hasTriageCc ? "Aporia Atelier — Open Command Center" : "Aporia Atelier — Open Hygiene Workspace");
-          aaMark.setAttribute("aria-label", "Aporia Atelier");
+          aaMark.setAttribute("title", unifiedOrbTip);
+          aaMark.setAttribute("aria-label", unifiedOrbTip);
+          const onZlsOrb = (ev) => {
+            if (ev && ev.defaultPrevented) return;
+            const pg = pgZlsOrb || Zotero?.AporiaPipelineGuideZotero;
+            if (pg && pg.handleZoteroAporiaOrbActivation) return pg.handleZoteroAporiaOrbActivation(win, targetDoc, aaMark, ev);
+            const cc = Zotero.TaxonomyTriage?.api?.openCommandCenterWindow;
+            if (typeof cc === "function") cc({ parentWin: win, tab: "cockpit" });
+            else openWindow("My Library");
+          };
+          aaMark.addEventListener("click", onZlsOrb);
+          aaMark.addEventListener("contextmenu", onZlsOrb);
           const aaSvg = mkSvgEl("svg", { viewBox: "0 0 28 28", width: 13, height: 13, "aria-hidden": "true" });
           aaSvg.appendChild(mkSvgEl("path", { d: "M 19.8 4.2 A 11.4 11.4 0 1 0 23.8 8.2", fill: "none", stroke: isDark ? "#818cf8" : "#4f46e5", "stroke-width": 1.9, "stroke-linecap": "round" }));
           aaSvg.appendChild(mkSvgEl("circle", { cx: 22.3, cy: 5.7, r: 1.6, fill: isDark ? "#c4b5fd" : "#7c3aed" }));
@@ -1967,14 +2010,6 @@
           aaSvg.appendChild(mkSvgEl("line", { x1: 10.6, y1: 15.8, x2: 17.4, y2: 15.8, stroke: "#7c3aed", "stroke-width": 1.5, "stroke-linecap": "round" }));
           aaSvg.appendChild(mkSvgEl("circle", { cx: 14, cy: 15.8, r: 1.75, fill: "#7c3aed", stroke: "#ddd6fe", "stroke-width": 0.9 }));
           aaMark.appendChild(aaSvg);
-          aaMark.addEventListener("click", () => {
-            const cc = Zotero.TaxonomyTriage && Zotero.TaxonomyTriage.api && Zotero.TaxonomyTriage.api.openCommandCenterWindow;
-            if (typeof cc === "function") {
-              cc({ parentWin: win, tab: "objectives" });
-            } else {
-              openWindow("My Library");
-            }
-          });
           rightCluster.appendChild(aaMark);
           titleRow.appendChild(rightCluster);
           titles.appendChild(titleRow);
@@ -2161,7 +2196,7 @@
                 if (hasPdf && pdfAtts[0] && pdfAtts[0].id && Zotero.Reader && typeof Zotero.Reader.open === "function") {
                   try { Zotero.Reader.open(pdfAtts[0].id); return; } catch (_) {}
                 }
-                openWindow("My Library", null, { tab: "apa" });
+                openWindow("My Library", null, { tab: "missing-pdf" });
               },
             },
             {
@@ -2312,7 +2347,7 @@
               { tab: "duplicates", lbl: "Duplicates", n: Number(s.duplicateGroupCount || s.duplicateCount || (activeReport.duplicateGroups || []).length || 0) },
               { tab: "tags", lbl: "Tag Case", n: Number(s.tagCollisionCount || (activeReport.tagCollisions || []).length || 0) },
               { tab: "filenames", lbl: "PDF Names", n: Number(s.attachmentRenameCount || (activeReport.attachmentRenames || []).length || 0) },
-              { tab: "missing", lbl: "No PDF", n: Number(s.missingPdfCount || (activeReport.missingPdfItems || activeReport.missingPdfs || []).length || 0) },
+              { tab: "missing-pdf", lbl: "No PDF", n: Number(s.missingPdfCount || (activeReport.missingPdfItems || activeReport.missingPdfs || []).length || 0) },
             ];
             for (const pd of pDefs) {
               const pb = mk("button", "zls-pane-pulse-btn" + (pd.n > 0 ? " has-hits" : ""));

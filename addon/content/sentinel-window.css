@@ -313,6 +313,10 @@
   scrollbar-color: rgba(139, 92, 246, 0.55) transparent;
 }
 
+.zls-root[data-theme="light"] .zls-list {
+  scrollbar-color: rgba(109, 40, 217, 0.42) #f1f5f9;
+}
+
 .zls-card {
   display: flex;
   flex-direction: column;

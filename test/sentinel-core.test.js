@@ -267,3 +267,74 @@ test("Living Frontier v1.2 helpers reconstruct abstracts, filter/deduplicate Ope
   assert.equal(seeds.length, 1);
   assert.match(seeds[0].query, /Authenticity Custodial Provenance/i);
 });
+
+test("B5-S2-F01 & B5-S2-F09: non-journal Zotero Web API v3 container field mapping, GIS–ML/proper nouns, and Zenodo version deduplication", () => {
+  const confPlan = core.planZoteroImportItem({
+    itemType: "conferencePaper",
+    title: "Spatial GIS–ML modeling in Luxembourg and Central Java for V2X networks",
+    publicationTitle: "Proceedings of the 2026 ACM CHI Conference",
+    volume: "12",
+    issue: "3",
+    pages: "89-109",
+    publisher: "ACM",
+    year: "2026",
+  }, { applyApa7Title: true });
+  assert.equal(confPlan.itemType, "conferencePaper");
+  assert.equal(confPlan.fields.proceedingsTitle, "Proceedings of the 2026 ACM CHI Conference");
+  assert.equal(confPlan.fields.publicationTitle, undefined, "conferencePaper must not emit publicationTitle");
+  assert.equal(confPlan.fields.issue, undefined, "conferencePaper must not emit issue");
+  assert.match(confPlan.fields.title, /GIS–ML/);
+  assert.match(confPlan.fields.title, /Luxembourg/);
+  assert.match(confPlan.fields.title, /Central Java/);
+  assert.match(confPlan.fields.title, /V2X/);
+
+  const prepPlan = core.planZoteroImportItem({
+    itemType: "preprint",
+    title: "Preprint working paper",
+    publicationTitle: "arXiv",
+    volume: "1",
+    issue: "1",
+  });
+  assert.equal(prepPlan.fields.repository, "arXiv");
+  assert.equal(prepPlan.fields.publicationTitle, undefined);
+  assert.equal(prepPlan.fields.volume, undefined);
+  assert.equal(prepPlan.fields.issue, undefined);
+
+  const repPlan = core.planZoteroImportItem({
+    itemType: "report",
+    title: "Technical report",
+    publicationTitle: "UNESCO Research Institute",
+  });
+  assert.equal(repPlan.fields.institution, "UNESCO Research Institute");
+  assert.equal(repPlan.fields.publicationTitle, undefined);
+
+  const thesisPlan = core.planZoteroImportItem({
+    itemType: "thesis",
+    title: "Doctoral dissertation",
+    publicationTitle: "Oxford University",
+  });
+  assert.equal(thesisPlan.fields.university, "Oxford University");
+  assert.equal(thesisPlan.fields.publicationTitle, undefined);
+
+  // Zenodo version-suffixed preprints collapse cleanly
+  const deduped = core.normalizeFrontierResults([
+    {
+      id: "https://openalex.org/W9001",
+      title: "Open Qualitative Benchmark Dataset (v1.1)",
+      publication_year: 2026,
+      type: "dataset",
+      authorships: [{ author: { display_name: "Elena Navarro" } }],
+      primary_location: { source: { display_name: "Zenodo", type: "repository" } },
+    },
+    {
+      id: "https://openalex.org/W9002",
+      title: "Open Qualitative Benchmark Dataset v1.2",
+      publication_year: 2026,
+      type: "dataset",
+      cited_by_count: 4,
+      authorships: [{ author: { display_name: "Elena Navarro" } }],
+      primary_location: { source: { display_name: "Zenodo", type: "repository" } },
+    },
+  ], { deduplicate: true });
+  assert.equal(deduped.length, 1, "Zenodo version variants should collapse to 1 canonical card");
+});

@@ -43,6 +43,7 @@
     "RCT", "RCTs", "SEM", "ANOVA", "MANOVA", "PCA", "HCI", "STEM", "STEAM", "DAO", "DAOs", "DeFi",
     "ERC-721", "ERC-1155", "E-Ink", "OCR", "RAG", "SDK", "CLI", "SQL", "IDE", "OS", "CPU", "GPU",
     "GDP", "ROI", "CEO", "CTO", "NGO", "NGOs", "BBC", "CNN", "MIT", "NYU", "UCLA", "SCAD", "MoMA",
+    "GIS", "IoT", "V2X", "EFL", "LSTM", "Bi-LSTM", "ESP32",
   ];
 
   const PROPER_NOUN_LIST = [
@@ -71,6 +72,9 @@
     "Dada", "Surrealism", "Fluxus", "Impressionism", "Cubism", "Victorian", "Cold War",
     "Europe", "America", "Asia", "Africa", "Australia", "London", "Paris", "New York", "Tokyo",
     "Berlin", "Venice", "Florence", "Rome", "Athens", "Beijing", "Silicon Valley",
+    "Luxembourg", "Italy", "Tuscany", "Austria", "Switzerland", "Netherlands", "Belgium", "Poland",
+    "Turkey", "Türkiye", "Indonesia", "Java", "Central Java", "Malaysia", "Singapore", "Taiwan",
+    "Vietnam", "Thailand", "Nigeria", "Kenya", "South Africa", "Argentina", "Chile", "Colombia",
     "Christie's", "Sotheby's", "Beeple", "Pak", "Warhol", "Duchamp", "Rothko", "Monet", "Picasso",
     "Belmont Report", "Helsinki", "Nuremberg",
   ];
@@ -195,10 +199,10 @@
 
   function isAllCapsAcronym(word) {
     if (!word) return false;
-    // e.g. NFT, AI, COVID-19, ERC-721, NFTs (trailing lowercase plural 's'), U.S.A., U.K.
+    // e.g. NFT, AI, COVID-19, ERC-721, GIS–ML, V2X, NFTs (trailing lowercase plural 's'), U.S.A., U.K.
     if (DOTTED_INITIALISM_RE.test(word)) return true;
     if (/^[A-Z]{2,}s?$/.test(word)) return true;
-    if (/^[A-Z]{2,}(?:-[A-Z0-9]+)+$/.test(word)) return true;
+    if (/^[A-Z0-9]{2,}(?:[-–—][A-Z0-9]+)+$/.test(word) && /[A-Z]/.test(word)) return true;
     if (/^[0-9]+[A-Z]+$/.test(word)) return true;
     return false;
   }
@@ -258,26 +262,33 @@
       return base + possMatch[2].toLowerCase();
     }
 
-    // Handle hyphenated words: keep first half capitalized if forceCap; lowercase ordinary parts
-    if (coreWord.indexOf("-") !== -1 && !/^[A-Z0-9]+-[A-Z0-9]+$/.test(coreWord)) {
-      const parts = coreWord.split("-");
+    // Handle hyphenated / en-dashed / em-dashed words: keep first half capitalized if forceCap; preserve acronyms in each segment
+    if (/[-–—]/.test(coreWord) && (isAllCapsTitle || !/^[A-Z0-9]+[-–—][A-Z0-9]+$/.test(coreWord))) {
+      const segs = coreWord.split(/([-–—])/);
+      const wordParts = segs.filter((_, idx) => idx % 2 === 0);
       const isMetaPrefixCompound =
-        parts.length >= 2 &&
-        parts[0].toLowerCase() === "meta" &&
-        META_PREFIX_SUFFIX_RE.test(parts[1]);
-      const mapped = [];
-      for (let i = 0; i < parts.length; i++) {
-        mapped.push(
-          convertSingleToken(parts[i], {
-            forceCap: i === 0 && forceCap,
-            isAllCapsTitle,
-            extraMap,
-            prevWordCap: i > 0 ? false : prevWordCap,
-            suppressMetaBrand: i === 0 && isMetaPrefixCompound,
-          })
-        );
+        wordParts.length >= 2 &&
+        wordParts[0].toLowerCase() === "meta" &&
+        META_PREFIX_SUFFIX_RE.test(wordParts[1]);
+      const outSegs = [];
+      let wordIdx = 0;
+      for (let i = 0; i < segs.length; i++) {
+        if (i % 2 === 1) {
+          outSegs.push(segs[i]);
+        } else {
+          outSegs.push(
+            convertSingleToken(segs[i], {
+              forceCap: wordIdx === 0 && forceCap,
+              isAllCapsTitle,
+              extraMap,
+              prevWordCap: wordIdx > 0 ? false : prevWordCap,
+              suppressMetaBrand: wordIdx === 0 && isMetaPrefixCompound,
+            })
+          );
+          wordIdx += 1;
+        }
       }
-      return mapped.join("-");
+      return outSegs.join("");
     }
 
     // Preserve Roman numerals following a word like "Part II", "Phase III", "Study IV"
@@ -1136,6 +1147,13 @@
       );
 
       const tKey = normalizeTitleKey(rawTitle);
+      const dedupBaseTitle =
+        isPreprintOrRepo || /^10\.5281\/zenodo\./i.test(doi)
+          ? String(rawTitle || "")
+              .replace(/\s*(?:[:\-–(]\s*)?\b(?:v|ver|version)\.?\s*\d+(?:\.\d+){0,3}[a-z0-9.-]*\)?\s*$/i, "")
+              .replace(/\s*[:\-–]\s*v?\d+\.\d+(?:\.\d+)*\s*$/i, "")
+          : rawTitle;
+      const dedupTitleKey = normalizeTitleKey(dedupBaseTitle) || tKey;
       const existingItem = (doi && libByDoi.get(doi))
         || (tKey.length >= 12 && year && libByTitleYear.get(tKey + "|" + year))
         || (tKey.length >= 26 && libByLongTitle.get(tKey))
@@ -1174,7 +1192,7 @@
         abstractText,
         existingItem,
         source: "openalex",
-        _dedupKey: tKey.length >= 16 ? (tKey + "|" + firstAuthorKey) : "",
+        _dedupKey: dedupTitleKey.length >= 16 ? (dedupTitleKey + "|" + firstAuthorKey) : "",
       });
     }
 
@@ -1730,18 +1748,57 @@
     ];
     const oaWorkId = normalizeOpenAlexWorkId(cand.openAlexId || cand.id);
     if (oaWorkId) extraLines.push("OpenAlex-ID: " + oaWorkId);
+    const resolvedItemType = String(cand.itemType || "journalArticle").trim() || "journalArticle";
+    const venue = String(
+      cand.publicationTitle ||
+        cand.proceedingsTitle ||
+        cand.bookTitle ||
+        cand.repository ||
+        cand.websiteTitle ||
+        cand.venue ||
+        ""
+    ).trim();
+    const pub = String(cand.publisher || "").trim();
+    const vol = String(cand.volume || "").trim();
+    const iss = String(cand.issue || "").trim();
+    const pgs = String(cand.pages || "").trim();
     const fields = {
       title: finalTitle,
       date: String(cand.publicationDate || cand.year || "").trim(),
-      publicationTitle: String(cand.publicationTitle || "").trim(),
-      volume: String(cand.volume || "").trim(),
-      issue: String(cand.issue || "").trim(),
-      pages: String(cand.pages || "").trim(),
       DOI: normDoi,
       url: safeHttpUrl(cand.url) || (normDoi ? "https://doi.org/" + normDoi : ""),
       extra: extraLines.join("\n"),
     };
-    if (cand.publisher) fields.publisher = String(cand.publisher).trim();
+    if (resolvedItemType === "conferencePaper") {
+      if (venue) fields.proceedingsTitle = venue;
+      if (pgs) fields.pages = pgs;
+      if (pub) fields.publisher = pub;
+    } else if (resolvedItemType === "bookSection") {
+      if (venue) fields.bookTitle = venue;
+      if (pgs) fields.pages = pgs;
+      if (pub) fields.publisher = pub;
+    } else if (resolvedItemType === "preprint") {
+      const repoVal = String(cand.repository || venue || pub || "").trim();
+      if (repoVal) fields.repository = repoVal;
+    } else if (resolvedItemType === "report") {
+      const instVal = String(cand.institution || pub || venue || "").trim();
+      if (instVal) fields.institution = instVal;
+    } else if (resolvedItemType === "thesis") {
+      const uniVal = String(cand.university || pub || venue || "").trim();
+      if (uniVal) fields.university = uniVal;
+    } else if (resolvedItemType === "webpage") {
+      if (venue) fields.websiteTitle = venue;
+    } else if (resolvedItemType === "book" || resolvedItemType === "document") {
+      if (pub) fields.publisher = pub;
+    } else {
+      fields.publicationTitle = venue;
+      fields.volume = vol;
+      fields.issue = iss;
+      fields.pages = pgs;
+      if (pub && resolvedItemType !== "journalArticle" && resolvedItemType !== "magazineArticle" && resolvedItemType !== "newspaperArticle") {
+        fields.publisher = pub;
+      }
+    }
     if (abstractStr) fields.abstractNote = abstractStr;
     const baseTag = isFrontier ? "#living-frontier" : "#library-sentinel-chased";
     const tagSet = new Set([baseTag]);
@@ -1752,7 +1809,7 @@
       }
     }
     return {
-      itemType: String(cand.itemType || "journalArticle"),
+      itemType: resolvedItemType,
       fields,
       creators: Array.isArray(cand.creators) ? cand.creators.slice() : [],
       tags: Array.from(tagSet),
