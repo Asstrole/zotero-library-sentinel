@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.3.10] - 2026-12-30
+
+- Unconditional IMPORT TO 3-mode destination bar & sticky header on Living Frontier, ChromeWindow openWindow safety guard, Zotero 7-11 FilePicker Share Kit .zip export, and live colorScheme Light-Mode status bar & menu sync.
+
 ## [1.3.9] - 2026-12-30
 
 - Upgraded shared Zotero 7-11 chart stage engine with inline pan/zoom HUD, full-screen Pop-Out Chart Lightbox (Slate/Paper toggle, .svg & 2x .png export), and Universal Share Kit staging.
