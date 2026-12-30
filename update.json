@@ -5,7 +5,7 @@
         {
           "version": "1.3.9",
           "update_link": "https://github.com/Asstrole/zotero-library-sentinel/releases/download/v1.3.9/zotero-library-sentinel.xpi",
-          "update_hash": "sha512:e00d4c662e367427f7a2b8c26516bacf05aa9d6ada3117f20c9c6782bf9f7554c726a78ec37e2dc2cf545ef62698a1c99c1e2762515d776573a5c81a1d31e0dc",
+          "update_hash": "sha512:c4c768ba053fc31d7d2de34bec1f8037a77fd9b371a2bdddb06a70fa6324d4e1ce6ae54c01d589660cf79b3f1277dec24eb0a6452f02c05ca3565224c9c6bd24",
           "applications": {
             "zotero": {
               "strict_min_version": "6.999",
