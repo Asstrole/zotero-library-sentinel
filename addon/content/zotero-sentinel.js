@@ -1466,7 +1466,22 @@
 
   function openWindow(scopeLabel, collectionID, extraOpts) {
     let opts;
-    if (scopeLabel && typeof scopeLabel === "object") {
+    const isWindowLike = Boolean(
+      scopeLabel &&
+      typeof scopeLabel === "object" &&
+      (scopeLabel.document || scopeLabel.location || scopeLabel.ZoteroPane || typeof scopeLabel.openDialog === "function")
+    );
+    if (isWindowLike) {
+      opts = Object.assign(
+        {
+          parentWin: scopeLabel,
+          scopeLabel: typeof collectionID === "string" ? collectionID : "My Library",
+          collectionID: typeof collectionID === "number" ? collectionID : null,
+        },
+        extraOpts && typeof extraOpts === "object" ? extraOpts : {}
+      );
+      if (opts.initialTab && !opts.tab) opts.tab = opts.initialTab;
+    } else if (scopeLabel && typeof scopeLabel === "object") {
       opts = Object.assign({ scopeLabel: "My Library", collectionID: null }, scopeLabel);
       if (opts.initialTab && !opts.tab) opts.tab = opts.initialTab;
     } else {
@@ -1487,7 +1502,7 @@
       }
       return existing;
     }
-    const win = Zotero.getMainWindow?.();
+    const win = (opts.parentWin && typeof opts.parentWin.openDialog === "function" ? opts.parentWin : null) || Zotero.getMainWindow?.();
     if (!win || typeof win.openDialog !== "function") return null;
     _sentinelWin = win.openDialog(
       "chrome://library-sentinel/content/sentinel-window.xhtml",

@@ -2339,44 +2339,46 @@
       );
       ctrlCard.appendChild(filterRow);
 
-      // 3. Target Collection & Shared-Library 3-Mode Destination Bar (when results are loaded)
+      // 3. Target Collection & Shared-Library 3-Mode Destination Bar (unconditional so destination can be chosen pre-query)
+      const destBar = el(doc, "div", "zls-frontier-dest-bar");
+      const destLeft = el(doc, "div", "zls-row");
+      destLeft.appendChild(el(doc, "span", "zls-frontier-kicker", "IMPORT TO:"));
+      destLeft.appendChild(
+        renderZlsDestinationTriggerButton(doc, resolvedFrontierDest, () => {
+          openSentinelDestinationPickerModal({
+            heading: "Import Frontier Works Into Zotero",
+            includeInbox: true,
+            currentSelection: state.frontierDestId || (resolvedFrontierDest && resolvedFrontierDest.destId) || "",
+            onPick: (picked) => {
+              state.frontierDestId = picked.destId;
+              state.frontierTargetMode = picked.kind === "inbox" ? "inbox" : picked.kind === "root" ? "root" : ("col:" + picked.collectionId);
+              render();
+            },
+          });
+        })
+      );
+
+      const oaLbl = el(doc, "label", "zls-check-lbl");
+      const oaCb = el(doc, "input");
+      oaCb.setAttribute("type", "checkbox");
+      oaCb.checked = Boolean(state.frontierAttachOaPdf);
+      oaCb.addEventListener("change", () => { state.frontierAttachOaPdf = oaCb.checked; });
+      oaLbl.appendChild(oaCb);
+      oaLbl.appendChild(doc.createTextNode(" Attach OA PDF"));
+      destLeft.appendChild(oaLbl);
+
+      const apaLbl = el(doc, "label", "zls-check-lbl");
+      const apaCb = el(doc, "input");
+      apaCb.setAttribute("type", "checkbox");
+      apaCb.checked = Boolean(state.frontierApplyApa7);
+      apaCb.addEventListener("change", () => { state.frontierApplyApa7 = apaCb.checked; });
+      apaLbl.appendChild(apaCb);
+      apaLbl.appendChild(doc.createTextNode(" Auto-clean APA 7 title"));
+      destLeft.appendChild(apaLbl);
+      destBar.appendChild(destLeft);
+      ctrlCard.appendChild(destBar);
+
       if (state.frontierResults.length > 0) {
-        const destBar = el(doc, "div", "zls-frontier-dest-bar");
-        const destLeft = el(doc, "div", "zls-row");
-        destLeft.appendChild(el(doc, "span", "zls-frontier-kicker", "IMPORT TO:"));
-        destLeft.appendChild(
-          renderZlsDestinationTriggerButton(doc, resolvedFrontierDest, () => {
-            openSentinelDestinationPickerModal({
-              heading: "Import Frontier Works Into Zotero",
-              includeInbox: true,
-              currentSelection: state.frontierDestId || (resolvedFrontierDest && resolvedFrontierDest.destId) || "",
-              onPick: (picked) => {
-                state.frontierDestId = picked.destId;
-                state.frontierTargetMode = picked.kind === "inbox" ? "inbox" : picked.kind === "root" ? "root" : ("col:" + picked.collectionId);
-                render();
-              },
-            });
-          })
-        );
-
-        const oaLbl = el(doc, "label", "zls-check-lbl");
-        const oaCb = el(doc, "input");
-        oaCb.setAttribute("type", "checkbox");
-        oaCb.checked = Boolean(state.frontierAttachOaPdf);
-        oaCb.addEventListener("change", () => { state.frontierAttachOaPdf = oaCb.checked; });
-        oaLbl.appendChild(oaCb);
-        oaLbl.appendChild(doc.createTextNode(" Attach OA PDF"));
-        destLeft.appendChild(oaLbl);
-
-        const apaLbl = el(doc, "label", "zls-check-lbl");
-        const apaCb = el(doc, "input");
-        apaCb.setAttribute("type", "checkbox");
-        apaCb.checked = Boolean(state.frontierApplyApa7);
-        apaCb.addEventListener("change", () => { state.frontierApplyApa7 = apaCb.checked; });
-        apaLbl.appendChild(apaCb);
-        apaLbl.appendChild(doc.createTextNode(" Auto-clean APA 7 title"));
-        destLeft.appendChild(apaLbl);
-        destBar.appendChild(destLeft);
 
         const importableUids = state.frontierResults
           .filter((c) => c && !c.existingItem && !state.frontierImportedByUid.has(c.uid))
@@ -2434,7 +2436,6 @@
         });
         actRow.appendChild(rawToggleBtn);
         destBar.appendChild(actRow);
-        ctrlCard.appendChild(destBar);
 
         if (state.frontierShowRawMd && state.frontierMd) {
           ctrlCard.appendChild(el(doc, "pre", "zls-card zls-pre-wrap", state.frontierMd));
