@@ -8,7 +8,7 @@
 
   const PREF_PREFIX = "extensions.zotero.library-sentinel.";
   const PLUGIN_ID = "zotero-library-sentinel";
-  const DEFAULT_VERSION = "1.3.6";
+  const DEFAULT_VERSION = "1.3.7";
   const XHTML_NS = "http://www.w3.org/1999/xhtml";
   const MENU_CLASS = "zls-injected-menu";
   const PANE_SECTION_ID = "library-sentinel-pane";

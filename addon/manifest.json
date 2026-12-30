@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Library Sentinel",
-  "version": "1.3.6",
-  "description": "Offline APA 7 sentence-case linter, tag case-collision merger, PDF filename linter, duplicate & missing-PDF auditor, preprint upgrade assistant, and Citation Chaser for Zotero 7–11.",
+  "version": "1.3.7",
+  "description": "Offline APA 7 sentence-case linter, tag case-collision merger, PDF filename linter, duplicate & missing-PDF auditor, preprint upgrade assistant, and Citation Chaser for Zotero 7\u201311.",
   "homepage_url": "https://github.com/Asstrole/zotero-library-sentinel",
   "author": "Asstrole",
   "icons": {

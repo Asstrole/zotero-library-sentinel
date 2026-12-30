@@ -814,7 +814,56 @@
       right.appendChild(fullBtn);
     }
     if (state.report && state.report.summary) {
-      right.appendChild(el(doc, "span", "zls-score", state.scopeLabel + " · " + state.report.summary.healthScore + "/100"));
+      const hScore = Math.max(0, Math.min(100, Number(state.report.summary.healthScore) || 0));
+      const hTone = hScore >= 85 ? "is-ok" : hScore >= 60 ? "is-warn" : "is-bad";
+      const pod = el(doc, "div", "zls-score zls-gauge-pod " + hTone);
+      const svgHost = el(doc, "span", "zls-gauge-svg");
+      const NS = "http://www.w3.org/2000/svg";
+      const gSvg = doc.createElementNS(NS, "svg");
+      gSvg.setAttribute("viewBox", "0 0 42 26");
+      gSvg.setAttribute("width", "38");
+      gSvg.setAttribute("height", "23");
+      gSvg.setAttribute("aria-hidden", "true");
+      const gTrack = doc.createElementNS(NS, "path");
+      gTrack.setAttribute("d", "M 5 22 A 16 16 0 0 1 37 22");
+      gTrack.setAttribute("fill", "none");
+      gTrack.setAttribute("stroke", "currentColor");
+      gTrack.setAttribute("stroke-opacity", "0.2");
+      gTrack.setAttribute("stroke-width", "3.3");
+      gTrack.setAttribute("stroke-linecap", "round");
+      gSvg.appendChild(gTrack);
+      const gArc = doc.createElementNS(NS, "path");
+      gArc.setAttribute("d", "M 5 22 A 16 16 0 0 1 37 22");
+      gArc.setAttribute("fill", "none");
+      gArc.setAttribute("stroke", "currentColor");
+      gArc.setAttribute("stroke-width", "3.3");
+      gArc.setAttribute("stroke-linecap", "round");
+      gArc.setAttribute("stroke-dasharray", "50.27");
+      gArc.setAttribute("stroke-dashoffset", (50.27 * (1 - hScore / 100)).toFixed(2));
+      gSvg.appendChild(gArc);
+      const gAng = Math.PI * (1 - hScore / 100);
+      const gNeedle = doc.createElementNS(NS, "line");
+      gNeedle.setAttribute("x1", "21");
+      gNeedle.setAttribute("y1", "22");
+      gNeedle.setAttribute("x2", (21 + 11.5 * Math.cos(gAng)).toFixed(2));
+      gNeedle.setAttribute("y2", (22 - 11.5 * Math.sin(gAng)).toFixed(2));
+      gNeedle.setAttribute("stroke", "currentColor");
+      gNeedle.setAttribute("stroke-width", "1.5");
+      gNeedle.setAttribute("stroke-linecap", "round");
+      gSvg.appendChild(gNeedle);
+      const gHub = doc.createElementNS(NS, "circle");
+      gHub.setAttribute("cx", "21");
+      gHub.setAttribute("cy", "22");
+      gHub.setAttribute("r", "2.1");
+      gHub.setAttribute("fill", "currentColor");
+      gSvg.appendChild(gHub);
+      svgHost.appendChild(gSvg);
+      pod.appendChild(svgHost);
+      const gCopy = el(doc, "span", "zls-gauge-copy");
+      gCopy.appendChild(el(doc, "span", "zls-gauge-kicker", String(state.scopeLabel || "MY LIBRARY").toUpperCase()));
+      gCopy.appendChild(el(doc, "span", "zls-gauge-val", hScore + "/100"));
+      pod.appendChild(gCopy);
+      right.appendChild(pod);
     }
     const scanBtn = el(doc, "button", "zls-btn is-primary", "Scan Library");
     scanBtn.addEventListener("click", runScan);
@@ -1120,20 +1169,27 @@
     bezelCard.appendChild(lampGrid);
     root.appendChild(bezelCard);
 
-    const tabs = el(doc, "div", "zls-tabs");
+    const tabs = el(doc, "div", "zls-tabs is-channel-bar");
     const tabDefs = [
-      ["apa", "APA 7 Titles (" + s.apaCount + ")"],
-      ["preprints", "Preprints (" + s.preprintCount + ")"],
-      ["missing-pdf", "Missing PDFs (" + s.missingPdfCount + ")"],
-      ["duplicates", "Duplicates (" + s.duplicateGroupCount + ")"],
-      ["tags", "Tag Collisions (" + (s.tagCollisionCount || 0) + ")"],
-      ["filenames", "PDF Filenames (" + (s.attachmentRenameCount || 0) + ")"],
-      ["frontier", "Living Frontier"],
-      ["chaser", "Citation Chaser"],
+      ["apa", "APA 7 Titles (" + s.apaCount + ")", false],
+      ["preprints", "Preprints (" + s.preprintCount + ")", false],
+      ["missing-pdf", "Missing PDFs (" + s.missingPdfCount + ")", false],
+      ["duplicates", "Duplicates (" + s.duplicateGroupCount + ")", false],
+      ["tags", "Tag Collisions (" + (s.tagCollisionCount || 0) + ")", false],
+      ["filenames", "PDF Filenames (" + (s.attachmentRenameCount || 0) + ")", false],
+      ["frontier", "Living Frontier" + (state.frontierResults.length ? " (" + state.frontierResults.length + ")" : ""), true],
+      ["chaser", "Citation Chaser", true],
     ];
     for (let i = 0; i < tabDefs.length; i++) {
       const id = tabDefs[i][0];
-      const tb = el(doc, "button", "zls-btn" + (state.tab === id ? " is-active" : ""), tabDefs[i][1]);
+      const isDisc = tabDefs[i][2];
+      const tb = el(
+        doc,
+        "button",
+        "zls-channel-tab" + (isDisc ? " is-discovery" : "") + (state.tab === id ? " is-active" : ""),
+        tabDefs[i][1]
+      );
+      tb.setAttribute("type", "button");
       tb.addEventListener("click", () => { state.tab = id; render(); });
       tabs.appendChild(tb);
     }
@@ -1407,37 +1463,40 @@
       qRow.appendChild(go);
       ctrlCard.appendChild(qRow);
 
-      // Signal Filter Bar
-      const filterRow = el(doc, "div", "zls-row zls-frontier-filter-row");
-      const prBtn = el(
-        doc,
-        "button",
-        "zls-btn zls-filter-pill" + (state.frontierPeerReviewedOnly ? " is-active" : ""),
-        (state.frontierPeerReviewedOnly ? "✓ " : "") + "Peer-Reviewed Journals Only"
+      // Signal Filter Avionics LED Rocker Switches
+      const filterRow = el(doc, "div", "zls-rocker-bar zls-frontier-filter-row");
+      filterRow.appendChild(el(doc, "span", "zls-frontier-kicker", "SIGNAL FILTERS:"));
+      const makeZlsRocker = (label, isOn, tip, onToggle) => {
+        const sw = el(doc, "button", "zls-rocker-switch" + (isOn ? " is-on" : ""));
+        sw.setAttribute("type", "button");
+        sw.setAttribute("aria-pressed", isOn ? "true" : "false");
+        sw.setAttribute("title", tip);
+        sw.appendChild(el(doc, "span", "zls-rocker-led"));
+        sw.appendChild(el(doc, "span", "zls-rocker-lbl", label));
+        sw.appendChild(el(doc, "span", "zls-rocker-state", isOn ? "ON" : "OFF"));
+        sw.addEventListener("click", onToggle);
+        filterRow.appendChild(sw);
+      };
+      makeZlsRocker(
+        "Peer-Reviewed Journals Only",
+        Boolean(state.frontierPeerReviewedOnly),
+        "Exclude Zenodo/repository uploads, preprints, and non-journal records",
+        () => {
+          state.frontierPeerReviewedOnly = !state.frontierPeerReviewedOnly;
+          if (String(state.frontierQuery || "").trim() || state.frontierCitesWorkId) runFrontierLookup();
+          else render();
+        }
       );
-      prBtn.setAttribute("type", "button");
-      prBtn.setAttribute("title", "Exclude Zenodo/repository uploads, preprints, and non-journal records");
-      prBtn.addEventListener("click", () => {
-        state.frontierPeerReviewedOnly = !state.frontierPeerReviewedOnly;
-        if (String(state.frontierQuery || "").trim() || state.frontierCitesWorkId) runFrontierLookup();
-        else render();
-      });
-      filterRow.appendChild(prBtn);
-
-      const oaBtn = el(
-        doc,
-        "button",
-        "zls-btn zls-filter-pill" + (state.frontierOaOnly ? " is-active" : ""),
-        (state.frontierOaOnly ? "✓ " : "") + "Open-Access Only"
+      makeZlsRocker(
+        "Open-Access Only",
+        Boolean(state.frontierOaOnly),
+        "Only return Open-Access works",
+        () => {
+          state.frontierOaOnly = !state.frontierOaOnly;
+          if (String(state.frontierQuery || "").trim() || state.frontierCitesWorkId) runFrontierLookup();
+          else render();
+        }
       );
-      oaBtn.setAttribute("type", "button");
-      oaBtn.setAttribute("title", "Only return Open-Access works");
-      oaBtn.addEventListener("click", () => {
-        state.frontierOaOnly = !state.frontierOaOnly;
-        if (String(state.frontierQuery || "").trim() || state.frontierCitesWorkId) runFrontierLookup();
-        else render();
-      });
-      filterRow.appendChild(oaBtn);
       ctrlCard.appendChild(filterRow);
 
       // 3. Target Collection Routing & Batch Import Toolbar (when results are loaded)
@@ -1569,8 +1628,11 @@
         const isAbsOpen = state.frontierExpandedAbstracts.has(cand.uid);
         const displayTitle = state.frontierApplyApa7 ? (cand.proposedApaTitle || cand.title) : cand.title;
 
-        const cCard = el(doc, "div", "zls-card zls-frontier-card" + (isOwned ? " is-owned" : ""));
-        const headRow = el(doc, "div", "zls-frontier-card-head");
+        const tierCls = cand.isJournalArticle
+          ? (cand.oaPdfUrl ? " is-tier-oa-journal" : " is-tier-journal")
+          : " is-tier-repo";
+        const cCard = el(doc, "div", "zls-card zls-frontier-card" + tierCls + (isOwned ? " is-owned" : ""));
+        const headRow = el(doc, "div", "zls-frontier-telemetry-strip");
 
         if (!isOwned) {
           const cb = el(doc, "input", "zls-frontier-cb");
@@ -1585,48 +1647,48 @@
           headRow.appendChild(cb);
         }
 
-        const badges = el(doc, "div", "zls-row zls-frontier-badges");
         if (importedRec) {
-          badges.appendChild(
+          headRow.appendChild(
             el(
               doc,
               "span",
-              "zls-chip is-oa",
-              "✓ Imported → " + (importedRec.collectionName || "Zotero") + (importedRec.attachedPdf ? " · PDF" : "")
+              "zls-frontier-stamp is-owned",
+              "✓ IMPORTED → " + (importedRec.collectionName || "Zotero") + (importedRec.attachedPdf ? " · PDF" : "")
             )
           );
         } else if (existingRec) {
-          badges.appendChild(
+          headRow.appendChild(
             el(
               doc,
               "span",
-              "zls-chip is-oa",
-              "✓ In Library" + (existingRec.citekey ? " (@" + existingRec.citekey + ")" : "")
+              "zls-frontier-stamp is-owned",
+              "✓ IN LIBRARY" + (existingRec.citekey ? " · @" + existingRec.citekey : "")
             )
           );
         }
-        badges.appendChild(
-          el(
-            doc,
-            "span",
-            "zls-chip " + (cand.isJournalArticle ? "is-journal" : "is-repo"),
-            cand.isJournalArticle ? "Journal" : (cand.isPreprintOrRepo ? "Preprint / Repo" : "Work")
-          )
+
+        const addZlsTelSeg = (txt, toneCls, withSep) => {
+          if (withSep) headRow.appendChild(el(doc, "span", "zls-frontier-tel-sep", "·"));
+          headRow.appendChild(el(doc, "span", "zls-frontier-tel-seg" + (toneCls ? " " + toneCls : ""), txt));
+        };
+        addZlsTelSeg(
+          cand.isJournalArticle ? "JOURNAL" : (cand.isPreprintOrRepo ? "PREPRINT / REPO" : "WORK"),
+          cand.isJournalArticle ? "is-journal" : "is-repo",
+          false
         );
         if (cand.oaPdfUrl) {
-          badges.appendChild(el(doc, "span", "zls-chip is-oa", "OA PDF Ready"));
+          addZlsTelSeg("OA PDF READY", "is-oa", true);
         } else if (cand.isOa) {
-          badges.appendChild(el(doc, "span", "zls-chip is-meta", "OA Landing Page"));
+          addZlsTelSeg("OA LANDING PAGE", "is-muted", true);
         } else {
-          badges.appendChild(el(doc, "span", "zls-chip is-meta", "Metadata" + (cand.abstractText ? " + Abstract" : "")));
+          addZlsTelSeg("METADATA" + (cand.abstractText ? " + ABSTRACT" : ""), "is-muted", true);
         }
         if (cand.citedByCount > 0) {
-          badges.appendChild(el(doc, "span", "zls-chip", "★ " + cand.citedByCount + " cite" + (cand.citedByCount === 1 ? "" : "s")));
+          addZlsTelSeg("★ " + cand.citedByCount + " CITE" + (cand.citedByCount === 1 ? "" : "S"), "is-cites", true);
         }
         if (state.frontierApplyApa7 && cand.titleChanged) {
-          badges.appendChild(el(doc, "span", "zls-chip is-meta", "APA 7 cleaned"));
+          addZlsTelSeg("APA 7 CLEANED", "is-apa", true);
         }
-        headRow.appendChild(badges);
         cCard.appendChild(headRow);
 
         cCard.appendChild(el(doc, "div", "zls-frontier-title", displayTitle));
