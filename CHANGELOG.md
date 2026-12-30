@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.3.9] - 2026-12-30
+
+- Upgraded shared Zotero 7-11 chart stage engine with inline pan/zoom HUD, full-screen Pop-Out Chart Lightbox (Slate/Paper toggle, .svg & 2x .png export), and Universal Share Kit staging.
+
 ## [1.3.8] - 2026-12-30
 
 - 3-Mode Zotero Collection & Shared/Group Library Destination Browser (Search All, Library Tree + New Collection, Shared & Quick cards) across Living Frontier and Citation Chaser with cross-library Select in Zotero switching.
