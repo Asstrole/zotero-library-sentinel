@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.3.13] - 2027-01-01
+
+- Multi-reference wrapped-DOI & running-header hygiene in shared Citation Chaser / Sentinel Core, 100% zero-<select>/<menulist> Zotero Avionics custom selectors, live Dark/Light overlay theme watcher, and 4-Archetype Avionics de-pilling.
+
 ## [1.3.12] - 2026-12-31
 
 - Guard cross-OS Windows linked-file attachmentFilename reads across library hygiene audits, PDF filename linting, and auto-rename observers against Zotero 11 PathUtils.filename NS_ERROR_FILE_UNRECOGNIZED_PATH throws.

@@ -60,7 +60,7 @@ test("zotero-sentinel pure helpers normalize items and plan non-destructive Extr
 
 test("Citation Chaser helpers parse refs, build bare lookup URLs, normalize candidates, and plan imports", () => {
   assert.equal(core.CORE_VERSION, "1.3.0");
-  assert.equal(adapter.DEFAULT_VERSION, "1.3.12");
+  assert.equal(adapter.DEFAULT_VERSION, "1.3.13");
 
   const parsedDoi = core.parseSelectedReferenceText(
     "[14] Newman, G. E., & Bloom, P. (2012). Art and authen-\nticity: The importance of originals in judgments of value. doi:10.1037/a0026035."
@@ -384,4 +384,170 @@ test("3-Mode Zotero Destination Catalog supports Personal + Shared Group Librari
   assert.equal(jbSearch.items.length, 1);
   assert.equal(jbSearch.items[0].collectionKey, "BBB22222");
   assert.equal(jbSearch.items[0].libraryID, 3);
+});
+
+test("Bidirectional OpenAlex snowballing (cites + cited_by), OA readiness telemetry gauge, and lens filtering", () => {
+  assert.equal(core.normalizeOpenAlexWorkId("https://openalex.org/W99"), "W99");
+  assert.equal(core.normalizeOpenAlexWorkId("W123456789012345678"), "W123456789012345678");
+
+  const forwardUrl = core.buildOpenAlexFrontierUrl("", {
+    days: 30,
+    citesWorkId: "https://openalex.org/W2741809807",
+    sort: "cited",
+  });
+  assert.match(forwardUrl, /cites:W2741809807/);
+
+  const backwardUrl = core.buildOpenAlexFrontierUrl("", {
+    days: 30,
+    referencedByWorkId: "https://openalex.org/W2741809807",
+    sort: "cited",
+  });
+  assert.match(backwardUrl, /cited_by:W2741809807/);
+  assert.equal(
+    backwardUrl.includes("from_publication_date"),
+    false,
+    "Backward reference snowballing must default to all-time so foundational older references are not clipped by 30d window"
+  );
+
+  const sampleWorks = [
+    {
+      uid: "W1",
+      openAlexId: "W1",
+      title: "Foundational art authenticity study",
+      proposedApaTitle: "Foundational art authenticity study",
+      authorsLabel: "Newman, G.",
+      year: "2019",
+      publicationTitle: "Cognition",
+      oaPdfUrl: "https://example.org/w1.pdf",
+      isOa: true,
+      isJournalArticle: true,
+      citedByCount: 84,
+      existingItem: { key: "LIB01", citekey: "newman2019" },
+    },
+    {
+      uid: "W2",
+      openAlexId: "W2",
+      title: "Emerging provenance cues in digital galleries",
+      proposedApaTitle: "Emerging provenance cues in digital galleries",
+      authorsLabel: "Sato, K.",
+      year: "2026",
+      publicationTitle: "Psychology of Aesthetics",
+      oaPdfUrl: "",
+      isOa: false,
+      isJournalArticle: true,
+      citedByCount: 4,
+      existingItem: null,
+    },
+    {
+      uid: "W3",
+      openAlexId: "W3",
+      title: "Open-access museum eye-tracking replication",
+      proposedApaTitle: "Open-access museum eye-tracking replication",
+      authorsLabel: "Okonkwo, T.",
+      year: "2025",
+      publicationTitle: "PLOS ONE",
+      oaPdfUrl: "https://example.org/w3.pdf",
+      isOa: true,
+      isJournalArticle: true,
+      citedByCount: 16,
+      existingItem: null,
+    },
+  ];
+
+  const tel = core.summarizeFrontierTelemetry(sampleWorks);
+  assert.equal(tel.total, 3);
+  assert.equal(tel.totalCount, 3);
+  assert.equal(tel.oaPdfCount, 2);
+  assert.equal(tel.oaPct, 67);
+  assert.equal(tel.newCount, 2);
+  assert.equal(tel.newToLibraryCount, 2);
+  assert.equal(tel.inLibraryCount, 1);
+  assert.equal(tel.highImpactCount, 2);
+
+  assert.equal(core.filterFrontierResultsByLens(sampleWorks, "oa", "").length, 2);
+  assert.equal(core.filterFrontierResultsByLens(sampleWorks, "new", "").length, 2);
+  assert.equal(core.filterFrontierResultsByLens(sampleWorks, "impact", "").length, 2);
+  assert.equal(core.filterFrontierResultsByLens(sampleWorks, "all", "okonkwo").length, 1);
+
+  for (const theme of ["dark", "light"]) {
+    const svg = core.renderFrontierTelemetryGaugeSVG(tel, theme);
+    assert.match(svg, /^<svg\b[\s\S]*67%[\s\S]*2\/3 OA[\s\S]*<\/svg>$/);
+  }
+});
+
+test("parseBibliographyBlock splits numbered, APA single-spaced PDF blocks, and flags $0.00 offline library matches", () => {
+  const lib = [
+    {
+      id: "users/0:NEWM19",
+      key: "NEWM19",
+      citekey: "newman2019",
+      title: "The psychology of authenticity",
+      year: "2019",
+      doi: "10.1177/0963721419831990",
+      hasPdf: true,
+    },
+  ];
+  const apaBlock = [
+    "References",
+    "Newman, G. E. (2019). The psychology of authen-",
+    "ticity. Current Directions in Psychological Science, 28(3), 231-236. https://doi.org/10.1177/0963721419831990",
+    "Leder, H., Belke, B., Oeberst, A., & Augustin, D. (2004). A model of aesthetic appreciation and aesthetic judgments. British Journal of Psychology, 95(4), 489-508.",
+  ].join("\n");
+  const blocks = core.parseBibliographyBlock(apaBlock, { libraryItems: lib });
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0].doi, "10.1177/0963721419831990");
+  assert.equal(blocks[0].titleQuery, "The psychology of authenticity");
+  assert.ok(core.buildCitationChaserLookupUrls(blocks[0]).crossrefUrl.includes("10.1177"));
+  assert.equal(blocks[0].existingItem?.citekey, "newman2019");
+  assert.equal(blocks[1].existingItem, null);
+
+  const oaMulti = core.parseCitationChaserCandidates(
+    {
+      results: [
+        {
+          id: "https://openalex.org/W901",
+          display_name: "The Psychology of Authenticity",
+          publication_year: 2019,
+          doi: "https://doi.org/10.1177/0963721419831990",
+          cited_by_count: 215,
+          authorships: [{ author: { display_name: "George E. Newman" } }],
+          abstract_inverted_index: { Authenticity: [0], shapes: [1], value: [2] },
+        },
+        {
+          id: "https://openalex.org/W902",
+          display_name: "Art and Authenticity Reconsidered",
+          publication_year: 2024,
+          cited_by_count: 11,
+          authorships: [{ author: { display_name: "Paul Bloom" } }],
+        },
+      ],
+    },
+    "openalex",
+    { libraryItems: lib, maxResults: 4 }
+  );
+  assert.equal(oaMulti.length, 2);
+  assert.equal(oaMulti[0].openAlexId, "W901");
+  assert.equal(oaMulti[0].existingItem.citekey, "newman2019");
+
+  // Battery 08 F01 & F02 regression: wrapped DOI on its own line + ALL-CAPS PDF running headers & Page X of Y footers
+  const pdfWrappedDoiAndRunningHeaders = [
+    "Goodman, N. (1968). Languages of art: An approach to a theory of sym-",
+    "bols. Bobbs-Merrill.",
+    "JOURNAL OF AESTHETICS AND ART CRITICISM",
+    "Page 17 of 23",
+    "Newman, G. E., & Bloom, P. (2012). Art and authenticity: The importance of originals in judg-",
+    "ments of value. Journal of Experimental Psychology: General, 141(3), 558–569.",
+    "https://doi.org/10.1037/a0026035",
+    "Zeilinger, M. (2018). Digital art as monetised graphics: Enforcing intellectual property on the block-",
+    "chain. Philosophy & Technology, 31(1), 15–41.",
+  ].join("\n");
+  const pdfParsed = core.parseBibliographyBlock(pdfWrappedDoiAndRunningHeaders);
+  assert.equal(pdfParsed.length, 3);
+  assert.equal(pdfParsed[0].firstAuthor, "Goodman");
+  assert.equal(pdfParsed[0].doi, "");
+  assert.ok(!/JOURNAL OF AESTHETICS/i.test(pdfParsed[0].cleaned));
+  assert.equal(pdfParsed[1].firstAuthor, "Newman");
+  assert.equal(pdfParsed[1].doi, "10.1037/a0026035");
+  assert.equal(pdfParsed[2].firstAuthor, "Zeilinger");
+  assert.equal(pdfParsed[2].doi, "");
 });

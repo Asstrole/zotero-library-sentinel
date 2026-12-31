@@ -8,7 +8,7 @@
 
   const PREF_PREFIX = "extensions.zotero.library-sentinel.";
   const PLUGIN_ID = "zotero-library-sentinel";
-  const DEFAULT_VERSION = "1.3.12";
+  const DEFAULT_VERSION = "1.3.13";
   const XHTML_NS = "http://www.w3.org/1999/xhtml";
   const MENU_CLASS = "zls-injected-menu";
   const PANE_SECTION_ID = "library-sentinel-pane";
@@ -813,18 +813,30 @@
   }
 
   async function syncCustomColumn() {
-    if (!Zotero.ItemTreeManager) return;
+    const colMgr =
+      (Zotero.ItemTreeColumns && typeof Zotero.ItemTreeColumns.register === "function")
+        ? {
+            register: (opts) => Zotero.ItemTreeColumns.register(opts),
+            unregister: (id) => (typeof Zotero.ItemTreeColumns.unregister === "function" ? Zotero.ItemTreeColumns.unregister(id) : undefined),
+            isModern: true,
+          }
+        : (Zotero.ItemTreeManager && typeof Zotero.ItemTreeManager.registerColumn === "function")
+        ? {
+            register: (opts) => Zotero.ItemTreeManager.registerColumn(opts),
+            unregister: (id) => (typeof Zotero.ItemTreeManager.unregisterColumn === "function" ? Zotero.ItemTreeManager.unregisterColumn(id) : undefined),
+            isModern: false,
+          }
+        : null;
+    if (!colMgr) return;
     const enabled = getPref("enableCustomColumn", true) !== false;
     if (!enabled && _customColumnID) {
       try {
-        if (typeof Zotero.ItemTreeManager.unregisterColumn === "function") {
-          await Zotero.ItemTreeManager.unregisterColumn(_customColumnID);
-        }
+        await colMgr.unregister(_customColumnID);
       } catch (_) {}
       _customColumnID = null;
       return;
     }
-    if (enabled && !_customColumnID && typeof Zotero.ItemTreeManager.registerColumn === "function") {
+    if (enabled && !_customColumnID) {
       try {
         const zMajor = (Zotero && Zotero.version) ? (parseInt(String(Zotero.version), 10) || 0) : 0;
         const colOpts = {
@@ -876,8 +888,10 @@
             };
           })(),
         };
-        if (!zMajor || zMajor < 10) colOpts.defaultIn = ["default"];
-        _customColumnID = await Zotero.ItemTreeManager.registerColumn(colOpts);
+        if (!colMgr.isModern && zMajor > 0 && zMajor < 8) {
+          colOpts.defaultIn = ["default"];
+        }
+        _customColumnID = await colMgr.register(colOpts);
       } catch (_) {}
     }
   }
@@ -940,6 +954,11 @@
     const parsed = core.parseSelectedReferenceText(rawText);
     if (!parsed.cleaned) return { parsed, candidates: [], errors: ["Paste or select a reference to search."] };
     const mailto = getPref("mailto", "");
+    const extraProperNouns = getPref("extraProperNouns", "");
+    const parseOpts = {
+      libraryItems: _cachedAuditItems,
+      extraProperNouns,
+    };
     const urls = core.buildCitationChaserLookupUrls(parsed, { mailto });
     const candidates = [];
     const errors = [];
@@ -955,7 +974,7 @@
     if (urls.crossrefUrl) {
       try {
         const crJson = await fetchJson(urls.crossrefUrl);
-        const crCand = core.parseCitationChaserCandidate(crJson, "crossref");
+        const crCand = core.parseCitationChaserCandidate(crJson, "crossref", parseOpts);
         if (crCand) candidates.push(crCand);
       } catch (e) {
         errors.push("Crossref: " + String((e && e.message) || e));
@@ -965,16 +984,27 @@
     if (urls.openAlexUrl) {
       try {
         const oaJson = await fetchJson(urls.openAlexUrl);
-        const oaCand = core.parseCitationChaserCandidate(oaJson, "openalex");
+        const oaCand = core.parseCitationChaserCandidate(oaJson, "openalex", parseOpts);
         if (oaCand) {
           const dupIdx = oaCand.doi
-            ? candidates.findIndex((c) => c.doi && c.doi === oaCand.doi)
-            : -1;
+            ? candidates.findIndex((c) => c.doi && c.doi.toLowerCase() === oaCand.doi.toLowerCase())
+            : candidates.findIndex(
+                (c) =>
+                  !c.doi &&
+                  String(c.title || "").slice(0, 32).toLowerCase() === String(oaCand.title || "").slice(0, 32).toLowerCase()
+              );
           if (dupIdx !== -1) {
-            if (!candidates[dupIdx].oaPdfUrl && oaCand.oaPdfUrl) {
-              candidates[dupIdx].oaPdfUrl = oaCand.oaPdfUrl;
-              candidates[dupIdx].oaSource = oaCand.oaSource || "openalex";
+            const target = candidates[dupIdx];
+            target.source = "crossref+openalex";
+            if (!target.oaPdfUrl && oaCand.oaPdfUrl) {
+              target.oaPdfUrl = oaCand.oaPdfUrl;
+              target.oaSource = oaCand.oaSource || "openalex";
             }
+            if (!target.openAlexId && oaCand.openAlexId) target.openAlexId = oaCand.openAlexId;
+            if (!target.openAlexUrl && oaCand.openAlexUrl) target.openAlexUrl = oaCand.openAlexUrl;
+            if (!target.abstractText && oaCand.abstractText) target.abstractText = oaCand.abstractText;
+            if ((oaCand.citedByCount || 0) > (target.citedByCount || 0)) target.citedByCount = oaCand.citedByCount;
+            if (!target.existingItem && oaCand.existingItem) target.existingItem = oaCand.existingItem;
           } else {
             candidates.push(oaCand);
           }
@@ -1227,18 +1257,22 @@
     return out;
   }
 
-  function listDestinationLibraries() {
+  function listDestinationLibraries(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const forceAllowReadOnly = Boolean(o.allowReadOnly);
     const libsOut = [];
     try {
       const buildLibEntry = (libID, name, isGroup, groupID) => {
         if (!libID) return;
         const libObj = Zotero.Libraries && typeof Zotero.Libraries.get === "function" ? Zotero.Libraries.get(libID) : null;
-        const editable = isLibraryEditable(libID, Zotero);
+        const editable = forceAllowReadOnly ? true : isLibraryEditable(libID, Zotero);
+        const realEditable = isLibraryEditable(libID, Zotero);
         const filesEditable = Boolean(!libObj || libObj.filesEditable !== false);
         const rawCols = Zotero.Collections && typeof Zotero.Collections.getByLibrary === "function"
           ? (Zotero.Collections.getByLibrary(libID, true) || [])
           : [];
         const cols = [];
+        let approxTotal = 0;
         for (let i = 0; i < rawCols.length; i++) {
           const c = rawCols[i];
           if (!c || c.deleted || !c.id) continue;
@@ -1249,6 +1283,7 @@
               itemCount = Array.isArray(childIds) ? childIds.length : 0;
             }
           } catch (_) {}
+          approxTotal += itemCount;
           cols.push({
             id: Number(c.id),
             key: String(c.key || ""),
@@ -1264,8 +1299,9 @@
           name: String(name || (libObj && libObj.name) || (isGroup ? ("Group " + libID) : "My Library")),
           type: isGroup ? "group" : "user",
           editable: Boolean(editable),
+          realEditable: Boolean(realEditable),
           filesEditable,
-          itemCount: 0,
+          itemCount: approxTotal,
           collections: cols,
         });
       };
@@ -1540,7 +1576,7 @@
         if (!selected || selected.length < 12 || typeof append !== "function") return;
         // Plain string label ONLY (zero icon string) for Zotero 10 React <ContextMenu> safety.
         append({
-          label: "🔎 Chase Cited Reference (Library Sentinel)…",
+          label: "🔎 Chase Cited Reference(s) (Library Sentinel)…",
           onCommand: async () => {
             let citingItemID = null;
             let citingItemKey = "";
@@ -1722,6 +1758,17 @@
 
     addXulMenu("menu_ToolsPopup", "zls-tools-open", "Library Sentinel: Open Hygiene Workspace…", () => openWindow("My Library"));
     if (consolidated) return;
+    addXulMenu("menu_ToolsPopup", "zls-tools-frontier", "Library Sentinel: Open Living Frontier & Citation Chaser…", () =>
+      openWindow("My Library", null, { tab: "frontier" })
+    );
+    addXulMenu("zotero-itemmenu", "zls-item-snowball-cites", "Living Frontier: Snowball Citing Papers (Cited By)…", () => {
+      const seed = getSelectedZoteroSeedItem();
+      openWindow("My Library", null, { tab: "frontier", snowballItem: seed, snowballDirection: "cites" });
+    });
+    addXulMenu("zotero-itemmenu", "zls-item-snowball-refs", "Living Frontier: Snowball Referenced Works (References)…", () => {
+      const seed = getSelectedZoteroSeedItem();
+      openWindow("My Library", null, { tab: "frontier", snowballItem: seed, snowballDirection: "references" });
+    });
     addXulMenu("zotero-itemmenu", "zls-item-apa7", "Library Sentinel: Apply APA 7 Sentence Case", async () => {
       const zp = Zotero.getActiveZoteroPane?.();
       if (!zp) return;
@@ -2530,12 +2577,45 @@
           acts.appendChild(openBtn);
           const frontBtn = mk("button", "zls-pane-btn", "🧭 Living Frontier");
           frontBtn.setAttribute("type", "button");
-          frontBtn.setAttribute("title", "Discover recent OpenAlex works, preview abstracts, and batch-import into _Frontier_Inbox");
+          frontBtn.setAttribute("title", "Discover OpenAlex works, bidirectional snowballing & _Frontier_Inbox intake");
           frontBtn.addEventListener("click", () => openWindow("My Library", null, { tab: "frontier" }));
           acts.appendChild(frontBtn);
+          if (!isDemoActive && (norm.doi || norm.title)) {
+            const firstCreator = norm.creators ? String(norm.creators).split(",")[0].trim() : "";
+            const seedPayload = {
+              itemID: item.id,
+              key: norm.key,
+              title: norm.title,
+              year: norm.year,
+              doi: norm.doi,
+              creators: norm.creators,
+              label: [firstCreator || norm.title.slice(0, 22), norm.year ? ("(" + norm.year + ")") : ""].filter(Boolean).join(" "),
+            };
+            const citeByBtn = mk("button", "zls-pane-btn", "🔗 Cited By");
+            citeByBtn.setAttribute("type", "button");
+            citeByBtn.setAttribute("title", "Forward Snowball in Living Frontier — find newer papers citing this item");
+            citeByBtn.addEventListener("click", () =>
+              openWindow("My Library", null, { tab: "frontier", snowballItem: seedPayload, snowballDirection: "cites" })
+            );
+            acts.appendChild(citeByBtn);
+            const refsBtn = mk("button", "zls-pane-btn", "📚 References");
+            refsBtn.setAttribute("type", "button");
+            refsBtn.setAttribute("title", "Backward Snowball in Living Frontier — inspect foundational works cited by this item");
+            refsBtn.addEventListener("click", () =>
+              openWindow("My Library", null, { tab: "frontier", snowballItem: seedPayload, snowballDirection: "references" })
+            );
+            acts.appendChild(refsBtn);
+          }
           const chaseBtn = mk("button", "zls-pane-btn", "🔎 Citation Chaser");
           chaseBtn.setAttribute("type", "button");
-          chaseBtn.addEventListener("click", () => openWindow("My Library", null, { tab: "chaser" }));
+          chaseBtn.addEventListener("click", () =>
+            openWindow("My Library", null, {
+              tab: "chaser",
+              citingItemID: !isDemoActive ? item.id : null,
+              citingItemKey: !isDemoActive ? norm.key : "",
+              citingTitle: !isDemoActive ? norm.title : "",
+            })
+          );
           acts.appendChild(chaseBtn);
           const demoBtn = mk("button", "zls-pane-btn" + (isDemoActive ? " is-demo-on" : ""), isDemoActive ? "Exit Sample Audit" : "🧪 Sample Audit");
           demoBtn.setAttribute("type", "button");
@@ -2620,8 +2700,30 @@
           },
           {
             id: "open-citation-chaser",
-            label: "Open Citation Chaser Tab…",
+            label: "Open Citation & Bibliography Chaser Tab…",
             run: (win) => openWindow({ parentWin: win || Zotero.getMainWindow?.(), initialTab: "chaser" }),
+          },
+          {
+            id: "snowball-citing-papers",
+            label: "Living Frontier: Snowball Citing Papers (Cited By) for Selected Item…",
+            run: (win) =>
+              openWindow({
+                parentWin: win || Zotero.getMainWindow?.(),
+                initialTab: "frontier",
+                snowballItem: getSelectedZoteroSeedItem(),
+                snowballDirection: "cites",
+              }),
+          },
+          {
+            id: "snowball-referenced-works",
+            label: "Living Frontier: Snowball Referenced Works (References) for Selected Item…",
+            run: (win) =>
+              openWindow({
+                parentWin: win || Zotero.getMainWindow?.(),
+                initialTab: "frontier",
+                snowballItem: getSelectedZoteroSeedItem(),
+                snowballDirection: "references",
+              }),
           },
         ],
       });
@@ -2808,8 +2910,12 @@
         unregisterReaderMenu();
         unregisterMenusViaManager();
         unregisterPrefPane();
-        if (_customColumnID && Zotero.ItemTreeManager && typeof Zotero.ItemTreeManager.unregisterColumn === "function") {
-          try { await Zotero.ItemTreeManager.unregisterColumn(_customColumnID); } catch (_) {}
+        if (_customColumnID) {
+          if (Zotero.ItemTreeColumns && typeof Zotero.ItemTreeColumns.unregister === "function") {
+            try { await Zotero.ItemTreeColumns.unregister(_customColumnID); } catch (_) {}
+          } else if (Zotero.ItemTreeManager && typeof Zotero.ItemTreeManager.unregisterColumn === "function") {
+            try { await Zotero.ItemTreeManager.unregisterColumn(_customColumnID); } catch (_) {}
+          }
           _customColumnID = null;
         }
         for (const entry of _registeredMenus) {

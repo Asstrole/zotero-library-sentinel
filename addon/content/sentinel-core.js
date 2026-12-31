@@ -878,7 +878,7 @@
   function normalizeOpenAlexWorkId(raw) {
     const s = String(raw || "").trim();
     if (!s) return "";
-    const m = /(?:^|openalex\.org\/)(W\d{4,16})(?:$|[/?#])/i.exec(s);
+    const m = /(?:^|openalex\.org\/)(W\d{2,18})(?:$|[/?#])/i.exec(s);
     return m ? "W" + m[1].slice(1) : "";
   }
 
@@ -935,7 +935,13 @@
     const q = String(query || "").trim();
     const o = opts || {};
     const limit = Number(o.perPage) > 0 ? Math.min(50, Math.round(Number(o.perPage))) : 15;
-    const isAllTime = o.days === 0 || o.days === "0" || String(o.days || "").toLowerCase() === "all";
+    const citesId = normalizeOpenAlexWorkId(o.citesWorkId);
+    const referencedById = normalizeOpenAlexWorkId(o.referencedByWorkId);
+    const isAllTime =
+      o.days === 0 ||
+      o.days === "0" ||
+      String(o.days || "").toLowerCase() === "all" ||
+      (Boolean(referencedById) && !o.fromDate && o.enforceDateWindow !== true);
     const days = !isAllTime && Number(o.days) > 0 ? Math.min(3650, Math.round(Number(o.days))) : 30;
 
     const filters = [];
@@ -952,9 +958,11 @@
     if (o.oaOnly === true) {
       filters.push("is_oa:true");
     }
-    const citesId = normalizeOpenAlexWorkId(o.citesWorkId);
     if (citesId) {
       filters.push("cites:" + citesId);
+    }
+    if (referencedById) {
+      filters.push("cited_by:" + referencedById);
     }
 
     const params = [];
@@ -1004,16 +1012,19 @@
     return "https://api.openalex.org/works?search=" + encodeURIComponent(title) + "&per-page=3" + mailParam;
   }
 
-  function normalizeFrontierResults(rawResults, opts) {
-    const list = Array.isArray(rawResults) ? rawResults : [];
-    const o = opts || {};
-    const libItems = Array.isArray(o.libraryItems) ? o.libraryItems : [];
-    const deduplicate = o.deduplicate !== false;
-    const hideBareIssues = o.hideBareIssues !== false;
-
-    const libByDoi = new Map();
-    const libByTitleYear = new Map();
-    const libByLongTitle = new Map();
+  function indexLibraryItemsForLookup(libraryItems) {
+    if (
+      libraryItems &&
+      typeof libraryItems === "object" &&
+      !Array.isArray(libraryItems) &&
+      libraryItems._isSentinelLibIndex === true
+    ) {
+      return libraryItems;
+    }
+    const libItems = Array.isArray(libraryItems) ? libraryItems : [];
+    const byDoi = new Map();
+    const byTitleYear = new Map();
+    const byLongTitle = new Map();
     for (let i = 0; i < libItems.length; i++) {
       const li = libItems[i];
       if (!li || typeof li !== "object") continue;
@@ -1027,17 +1038,58 @@
         libraryScope: String(li.libraryScope || "users/0"),
       };
       const lDoi = normalizeDoi(li.doi || li.DOI);
-      if (lDoi && !libByDoi.has(lDoi)) libByDoi.set(lDoi, entry);
+      if (lDoi && !byDoi.has(lDoi)) byDoi.set(lDoi, entry);
       const tKey = normalizeTitleKey(li.title);
       const lYr = String(li.year || extractYearNum(li.date) || "");
       if (tKey.length >= 12 && lYr) {
         const ty = tKey + "|" + lYr;
-        if (!libByTitleYear.has(ty)) libByTitleYear.set(ty, entry);
+        if (!byTitleYear.has(ty)) byTitleYear.set(ty, entry);
       }
-      if (tKey.length >= 26 && !libByLongTitle.has(tKey)) {
-        libByLongTitle.set(tKey, entry);
+      if (tKey.length >= 26 && !byLongTitle.has(tKey)) {
+        byLongTitle.set(tKey, entry);
       }
     }
+    return {
+      _isSentinelLibIndex: true,
+      byDoi,
+      byTitleYear,
+      byLongTitle,
+    };
+  }
+
+  function matchCandidateInLibrary(candOrParsed, libraryItemsOrIndex) {
+    if (!candOrParsed || typeof candOrParsed !== "object" || !libraryItemsOrIndex) return null;
+    const idx = indexLibraryItemsForLookup(libraryItemsOrIndex);
+    const doi = normalizeDoi(candOrParsed.doi || candOrParsed.DOI);
+    if (doi && idx.byDoi.has(doi)) return idx.byDoi.get(doi);
+    const rawTitle = String(
+      candOrParsed.title ||
+        candOrParsed.proposedApaTitle ||
+        candOrParsed.titleQuery ||
+        ""
+    ).trim();
+    const tKey = normalizeTitleKey(rawTitle);
+    const year = String(
+      candOrParsed.year || extractYearNum(candOrParsed.publicationDate || candOrParsed.date) || ""
+    );
+    if (tKey.length >= 12 && year && idx.byTitleYear.has(tKey + "|" + year)) {
+      return idx.byTitleYear.get(tKey + "|" + year);
+    }
+    if (tKey.length >= 26 && idx.byLongTitle.has(tKey)) {
+      return idx.byLongTitle.get(tKey);
+    }
+    return null;
+  }
+
+  function normalizeFrontierResults(rawResults, opts) {
+    const list = Array.isArray(rawResults) ? rawResults : [];
+    const o = opts || {};
+    const libIdx = indexLibraryItemsForLookup(o.libraryItems);
+    const libByDoi = libIdx.byDoi;
+    const libByTitleYear = libIdx.byTitleYear;
+    const libByLongTitle = libIdx.byLongTitle;
+    const deduplicate = o.deduplicate !== false;
+    const hideBareIssues = o.hideBareIssues !== false;
 
     const mapped = [];
     for (let i = 0; i < list.length; i++) {
@@ -1246,6 +1298,117 @@
       }
     }
     return out;
+  }
+
+  function summarizeFrontierTelemetry(results) {
+    const list = Array.isArray(results) ? results : [];
+    let oaPdfCount = 0;
+    let directPdfCount = 0;
+    let newCount = 0;
+    let inLibraryCount = 0;
+    let highImpactCount = 0;
+    let peerReviewedCount = 0;
+    for (let i = 0; i < list.length; i++) {
+      const w = list[i];
+      if (!w || typeof w !== "object") continue;
+      if (w.oaPdfUrl) directPdfCount++;
+      if (w.oaPdfUrl || w.isOa) oaPdfCount++;
+      if (w.existingItem) inLibraryCount++;
+      else newCount++;
+      if ((Number(w.citedByCount) || 0) >= 10) highImpactCount++;
+      if (w.isJournalArticle) peerReviewedCount++;
+    }
+    const totalCount = list.length;
+    const oaPct = totalCount > 0 ? Math.round((oaPdfCount / totalCount) * 100) : 0;
+    return {
+      total: totalCount,
+      totalCount,
+      oaCount: oaPdfCount,
+      oaPdfCount,
+      directPdfCount,
+      oaPct,
+      newCount,
+      newToLibraryCount: newCount,
+      inLibraryCount,
+      highImpactCount,
+      peerReviewedCount,
+    };
+  }
+
+  function filterFrontierResultsByLens(results, lensId, localQuery) {
+    const list = Array.isArray(results) ? results : [];
+    const lens = String(lensId || "all").trim().toLowerCase();
+    const q = String(localQuery || "").trim().toLowerCase();
+    return list.filter((w) => {
+      if (!w || typeof w !== "object") return false;
+      if (lens === "oa" && !(w.oaPdfUrl || w.isOa)) return false;
+      if (lens === "new" && w.existingItem) return false;
+      if (lens === "impact" && (Number(w.citedByCount) || 0) < 10) return false;
+      if (lens === "library" && !w.existingItem) return false;
+      if (q) {
+        const hay = [
+          w.proposedApaTitle,
+          w.title,
+          w.authorsLabel,
+          w.publicationTitle,
+          w.year,
+          w.doi,
+          w.openAlexId,
+          w.abstractText,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function escapeSentinelXml(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderFrontierTelemetryGaugeSVG(telemetry, theme) {
+    const isLight = theme === "light";
+    const t = telemetry && typeof telemetry === "object" ? telemetry : summarizeFrontierTelemetry([]);
+    const hasData = (Number(t.totalCount) || 0) > 0;
+    const pct = hasData ? Math.max(0, Math.min(100, Math.round(Number(t.oaPct) || 0))) : 0;
+    const bg = isLight ? "#f1f5f9" : "#0b111c";
+    const stroke = isLight ? "#cbd5e1" : "#1f2b3e";
+    const track = isLight ? "#cbd5e1" : "#1e293b";
+    const fg = isLight ? "#0f172a" : "#f1f5f9";
+    const muted = isLight ? "#475569" : "#94a3b8";
+    const arcColor = !hasData
+      ? muted
+      : pct >= 60
+        ? (isLight ? "#059669" : "#34d399")
+        : pct >= 30
+          ? (isLight ? "#0d9488" : "#2dd4bf")
+          : (isLight ? "#d97706" : "#fbbf24");
+    const r = 34;
+    const cx = 56;
+    const cy = 46;
+    const circumference = Math.PI * r;
+    const dashLen = hasData ? Math.max(2, Number(((pct / 100) * circumference).toFixed(2))) : 0;
+    const gapLen = Number((circumference + 4).toFixed(2));
+    const readout = hasData ? pct + "%" : "—";
+    const subLabel = hasData ? (t.oaPdfCount + "/" + t.totalCount + " OA") : "STANDBY";
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 62" width="112" height="62" role="img" aria-label="${escapeSentinelXml("Open-Access Full-Text Readiness: " + readout + " (" + subLabel + ")")}">`,
+      `<rect x="0.6" y="0.6" width="110.8" height="60.8" rx="5.5" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+      `<path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke="${track}" stroke-width="6.2" stroke-linecap="butt"/>`,
+      hasData
+        ? `<path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke="${arcColor}" stroke-width="6.2" stroke-linecap="butt" stroke-dasharray="${dashLen} ${gapLen}"/>`
+        : "",
+      `<text x="${cx}" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="800" fill="${fg}">${escapeSentinelXml(readout)}</text>`,
+      `<text x="${cx}" y="53" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.4" font-weight="700" letter-spacing="0.6" fill="${arcColor}">${escapeSentinelXml(subLabel)}</text>`,
+      `</svg>`,
+    ].join("");
   }
 
   function extractFrontierSeedsFromObjectives(objectives) {
@@ -1557,6 +1720,142 @@
     };
   }
 
+  function parseBibliographyBlock(rawText, opts) {
+    const o = opts || {};
+    const maxEntries = Number(o.maxEntries) > 0 ? Math.min(50, Math.round(Number(o.maxEntries))) : 25;
+    const libIdx = o.libraryItems ? indexLibraryItemsForLookup(o.libraryItems) : null;
+    const raw = String(rawText || "");
+    if (!raw.trim()) return [];
+
+    // Normalize line breaks & heal lowercase PDF word-wrap hyphenation across lines
+    const precleaned = raw
+      .replace(/\r\n?/g, "\n")
+      .replace(/([a-z])-[ \t]*\n[ \t]*([a-z])/g, "$1$2");
+
+    const NUMBERED_START_RE = /^(?:\[\d{1,4}\]|\(\d{1,4}\)|\d{1,4}[.)]|[-•▪▸*])\s+\S/;
+    const AUTHOR_YEAR_START_RE =
+      /^[A-Z\u00C0-\u00D6\u00D8-\u00DE][A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF'\-]{1,32},\s+(?:[A-Z]\.|[A-Z][a-z]+).*?(?:\(\s*(?:1[5-9]\d{2}|20\d{2})[a-z]?\b|,\s*(?:1[5-9]\d{2}|20\d{2})[a-z]?[.,)\s])/;
+    const BARE_ID_LINE_RE =
+      /^(?:doi\s*[:/]\s*10\.\d{4,9}\/\S+|https?:\/\/(?:dx\.)?doi\.org\/10\.\d{4,9}\/\S+|10\.\d{4,9}\/\S+|arXiv\s*[:/]\s*\d{4}\.\d{4,5})/i;
+    const HAS_ID_IN_TEXT_RE =
+      /(?:10\.\d{4,9}\/\S+|arXiv\s*[:/]\s*\d{4}\.\d{4,5}|\bpmid\s*[:/]\s*\d{5,10})/i;
+    const PREV_LINE_COMPLETE_RE =
+      /(?:[.?!)\]]|doi\s*[:/]\s*10\.\d{4,9}\/\S+|10\.\d{4,9}\/\S+|https?:\/\/\S+|\b\d{1,5}\s*[-–]\s*\d{1,5}\.?)$/i;
+
+    const isPdfBibliographyNoiseLine = (ln) => {
+      if (!ln) return false;
+      if (/^(?:references|bibliography|works\s+cited|literature\s+cited)$/i.test(ln)) return true;
+      if (/^\d{1,4}$/.test(ln)) return true; // isolated PDF page number
+      if (/^page\s+\d+(?:\s+of\s+\d+)?$/i.test(ln)) return true; // Page 17 / Page 17 of 23
+      // Multi-word ALL-CAPS PDF running header (guarded so DOIs/arXiv IDs/URLs/numbered/year lines are never dropped)
+      if (
+        /^[^a-z]{6,110}$/.test(ln) &&
+        !BARE_ID_LINE_RE.test(ln) &&
+        !HAS_ID_IN_TEXT_RE.test(ln) &&
+        !/https?:\/\//i.test(ln) &&
+        !NUMBERED_START_RE.test(ln) &&
+        !/\(\s*(?:1[5-9]\d{2}|20\d{2})[a-z]?\s*\)/.test(ln) &&
+        /[A-Z]{2,}\s+(?:[A-Z0-9&·•\-]+\s+)*[A-Z]{2,}/.test(ln)
+      ) {
+        return true;
+      }
+      return false;
+    };
+
+    const rawLines = precleaned
+      .split("\n")
+      .map((ln) => ln.replace(/[ \t]+/g, " ").trim())
+      .filter((ln) => !ln || !isPdfBibliographyNoiseLine(ln));
+
+    const nonEmptyLines = rawLines.filter(Boolean);
+    if (!nonEmptyLines.length) return [];
+
+    let chunks = [];
+
+    // Strategy 1: Explicit numbered or bulleted bibliography entries ([1], 1., (1), - )
+    const numberedCount = nonEmptyLines.filter((ln) => NUMBERED_START_RE.test(ln)).length;
+    if (numberedCount >= 2) {
+      let cur = [];
+      for (let i = 0; i < nonEmptyLines.length; i++) {
+        const ln = nonEmptyLines[i];
+        if (NUMBERED_START_RE.test(ln) && cur.length > 0) {
+          chunks.push(cur.join(" "));
+          cur = [ln];
+        } else {
+          cur.push(ln);
+        }
+      }
+      if (cur.length) chunks.push(cur.join(" "));
+    } else if (nonEmptyLines.every((ln) => BARE_ID_LINE_RE.test(ln))) {
+      // Strategy 2: List of bare DOIs / arXiv IDs (1 per line)
+      chunks = nonEmptyLines.slice();
+    } else {
+      // Strategy 3: Split on blank lines first, then subdivide multi-reference single-spaced APA/Chicago blocks
+      const paragraphs = precleaned
+        .split(/\n[ \t]*\n+/)
+        .map((p) =>
+          p
+            .split("\n")
+            .map((ln) => ln.replace(/[ \t]+/g, " ").trim())
+            .filter((ln) => ln && !isPdfBibliographyNoiseLine(ln))
+        )
+        .filter((arr) => arr.length > 0);
+
+      for (let p = 0; p < paragraphs.length; p++) {
+        const lines = paragraphs[p];
+        if (lines.length === 1) {
+          chunks.push(lines[0]);
+          continue;
+        }
+        let cur = [lines[0]];
+        for (let i = 1; i < lines.length; i++) {
+          const prev = cur[cur.length - 1];
+          const curJoined = cur.join(" ");
+          const curTrim = curJoined.trim();
+          const ln = lines[i];
+          const startsNewRef =
+            NUMBERED_START_RE.test(ln) ||
+            (BARE_ID_LINE_RE.test(ln) && HAS_ID_IN_TEXT_RE.test(curJoined)) ||
+            (AUTHOR_YEAR_START_RE.test(ln) &&
+              (curJoined.length >= 42 || BARE_ID_LINE_RE.test(curTrim)) &&
+              PREV_LINE_COMPLETE_RE.test(prev));
+          if (startsNewRef) {
+            chunks.push(curJoined);
+            cur = [ln];
+          } else {
+            cur.push(ln);
+          }
+        }
+        if (cur.length) chunks.push(cur.join(" "));
+      }
+    }
+
+    const entries = [];
+    const seenCleaned = new Set();
+    for (let i = 0; i < chunks.length; i++) {
+      if (entries.length >= maxEntries) break;
+      const rawChunk = String(chunks[i] || "").trim();
+      if (!rawChunk) continue;
+      const parsed = parseSelectedReferenceText(rawChunk);
+      if (!parsed.hasIdentifier && parsed.cleaned.length < 10) continue;
+      const dedupKey = (parsed.doi ? "doi:" + parsed.doi : parsed.cleaned.toLowerCase().slice(0, 140));
+      if (seenCleaned.has(dedupKey)) continue;
+      seenCleaned.add(dedupKey);
+      const existingItem = libIdx ? matchCandidateInLibrary(parsed, libIdx) : null;
+      entries.push(
+        Object.assign({}, parsed, {
+          index: entries.length + 1,
+          uid: "ref_" + (entries.length + 1),
+          raw: rawChunk,
+          titleQuery: (existingItem && existingItem.title) || parsed.titleQuery || parsed.cleaned,
+          parsed,
+          existingItem,
+        })
+      );
+    }
+    return entries;
+  }
+
   function buildCitationChaserLookupUrls(parsedRef, opts) {
     const parsed = typeof parsedRef === "string"
       ? parseSelectedReferenceText(parsedRef)
@@ -1591,18 +1890,12 @@
     return { crossrefUrl, openAlexUrl, arxivUrl };
   }
 
-  function parseCitationChaserCandidate(apiJson, source) {
-    if (!apiJson || typeof apiJson !== "object") return null;
-    const src = source === "openalex" ? "openalex" : "crossref";
+  function mapSingleChaserWork(w, src, opts) {
+    if (!w || typeof w !== "object") return null;
+    const o = opts || {};
+    const libIdx = o.libraryItems ? indexLibraryItemsForLookup(o.libraryItems) : null;
 
     if (src === "crossref") {
-      let w = null;
-      if (apiJson.message && Array.isArray(apiJson.message.items)) {
-        w = apiJson.message.items[0] || null;
-      } else if (apiJson.message && typeof apiJson.message === "object" && (apiJson.message.title || apiJson.message.DOI)) {
-        w = apiJson.message;
-      }
-      if (!w || typeof w !== "object") return null;
       const title = (Array.isArray(w.title) ? String(w.title[0] || "") : String(w.title || "")).replace(/\s+/g, " ").trim();
       const venue = (Array.isArray(w["container-title"]) ? String(w["container-title"][0] || "") : String(w["container-title"] || "")).trim();
       const doi = normalizeDoi(w.DOI);
@@ -1627,6 +1920,12 @@
           return null;
         }).filter(Boolean)
         : [];
+      const authorNames = creators
+        .map((c) => (c.lastName ? (c.firstName ? c.firstName + " " + c.lastName : c.lastName) : (c.name || "")))
+        .filter(Boolean);
+      const authorsLabel = authorNames.length > 3
+        ? authorNames.slice(0, 3).join(", ") + " et al."
+        : authorNames.join(", ");
       let oaPdfUrl = "";
       let oaSource = "";
       if (Array.isArray(w.link)) {
@@ -1643,11 +1942,19 @@
           }
         }
       }
-      return {
+      const rawAbstract = typeof w.abstract === "string"
+        ? w.abstract.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
+        : "";
+      const apaCheck = toApa7SentenceCase(title, { extraProperNouns: o.extraProperNouns });
+      const cand = {
         title,
+        proposedApaTitle: apaCheck.proposed || title,
+        titleChanged: Boolean(apaCheck.changed),
         creators,
+        authorsLabel,
         year,
         publicationTitle: venue,
+        publisher: String(w.publisher || "").trim(),
         volume: String(w.volume || "").trim(),
         issue: String(w.issue || "").trim(),
         pages: String(w.page || "").trim(),
@@ -1656,23 +1963,24 @@
         itemType: mapCrossrefTypeToZotero(w.type, Boolean(venue)),
         oaPdfUrl,
         oaSource,
+        isOa: Boolean(oaPdfUrl),
+        citedByCount: typeof w["is-referenced-by-count"] === "number" ? w["is-referenced-by-count"] : 0,
+        abstractText: rawAbstract,
         source: "crossref",
       };
+      cand.existingItem = libIdx ? matchCandidateInLibrary(cand, libIdx) : null;
+      return cand;
     }
 
-    // OpenAlex single work or search results
-    let w = null;
-    if (Array.isArray(apiJson.results)) {
-      w = apiJson.results[0] || null;
-    } else if (apiJson.display_name || apiJson.title || apiJson.doi) {
-      w = apiJson;
-    }
-    if (!w || typeof w !== "object") return null;
     const title = String(w.display_name || w.title || "").replace(/\s+/g, " ").trim();
     const doi = normalizeDoi(w.doi);
     if (!title && !doi) return null;
     const primaryLoc = w.primary_location || null;
     const venue = primaryLoc && primaryLoc.source ? String(primaryLoc.source.display_name || "").trim() : "";
+    const publisher =
+      primaryLoc && primaryLoc.source && primaryLoc.source.host_organization_name
+        ? String(primaryLoc.source.host_organization_name).trim()
+        : "";
     const biblio = w.biblio || {};
     const pages = biblio.first_page
       ? (biblio.last_page && biblio.last_page !== biblio.first_page
@@ -1684,18 +1992,35 @@
         .map((a) => splitDisplayNameToCreator(a && a.author && a.author.display_name))
         .filter(Boolean)
       : [];
+    const authorNames = creators
+      .map((c) => (c.lastName ? (c.firstName ? c.firstName + " " + c.lastName : c.lastName) : (c.name || "")))
+      .filter(Boolean);
+    const authorsLabel = authorNames.length > 3
+      ? authorNames.slice(0, 3).join(", ") + " et al."
+      : authorNames.join(", ");
     const bestOa = w.best_oa_location || null;
+    const rawOaUrl = safeHttpUrl(w.open_access && w.open_access.oa_url);
     const candidateOa = safeHttpUrl(bestOa && bestOa.pdf_url)
       || safeHttpUrl(primaryLoc && primaryLoc.pdf_url)
-      || safeHttpUrl(w.open_access && w.open_access.oa_url);
+      || (isLikelyDirectPdfUrl(rawOaUrl) ? rawOaUrl : "")
+      || rawOaUrl;
+    const openAlexId = normalizeOpenAlexWorkId(w.openAlexId || w.id);
+    const openAlexUrl = openAlexId ? "https://openalex.org/" + openAlexId : safeHttpUrl(w.id);
     const landingUrl = safeHttpUrl(primaryLoc && primaryLoc.landing_page_url)
-      || (doi ? "https://doi.org/" + doi : safeHttpUrl(w.id));
-
-    return {
+      || (doi ? "https://doi.org/" + doi : openAlexUrl);
+    const apaCheck = toApa7SentenceCase(title, { extraProperNouns: o.extraProperNouns });
+    const abstractText = reconstructOpenAlexAbstract(w.abstract_inverted_index);
+    const cand = {
+      openAlexId,
+      openAlexUrl,
       title,
+      proposedApaTitle: apaCheck.proposed || title,
+      titleChanged: Boolean(apaCheck.changed),
       creators,
+      authorsLabel,
       year: w.publication_year ? String(w.publication_year) : "",
       publicationTitle: venue,
+      publisher,
       volume: String(biblio.volume || "").trim(),
       issue: String(biblio.issue || "").trim(),
       pages,
@@ -1704,8 +2029,53 @@
       itemType: mapOpenAlexTypeToZotero(w.type, Boolean(venue)),
       oaPdfUrl: candidateOa,
       oaSource: candidateOa ? "openalex" : "",
+      isOa: Boolean((w.open_access && w.open_access.is_oa) || candidateOa),
+      citedByCount: typeof w.cited_by_count === "number" ? w.cited_by_count : 0,
+      abstractText,
       source: "openalex",
     };
+    cand.existingItem = libIdx ? matchCandidateInLibrary(cand, libIdx) : null;
+    return cand;
+  }
+
+  function parseCitationChaserCandidates(apiJson, source, opts) {
+    if (!apiJson || typeof apiJson !== "object") return [];
+    const src = source === "openalex" ? "openalex" : "crossref";
+    const o = opts || {};
+    const maxResults = Number(o.maxResults) > 0 ? Math.min(10, Math.round(Number(o.maxResults))) : 4;
+    let rawItems = [];
+    if (src === "crossref") {
+      if (apiJson.message && Array.isArray(apiJson.message.items)) {
+        rawItems = apiJson.message.items;
+      } else if (apiJson.message && typeof apiJson.message === "object" && (apiJson.message.title || apiJson.message.DOI)) {
+        rawItems = [apiJson.message];
+      }
+    } else {
+      if (Array.isArray(apiJson.results)) {
+        rawItems = apiJson.results;
+      } else if (apiJson.display_name || apiJson.title || apiJson.doi) {
+        rawItems = [apiJson];
+      }
+    }
+    const out = [];
+    const seen = new Set();
+    for (let i = 0; i < rawItems.length; i++) {
+      if (out.length >= maxResults) break;
+      const mapped = mapSingleChaserWork(rawItems[i], src, o);
+      if (!mapped) continue;
+      const key = mapped.doi
+        ? "doi:" + mapped.doi
+        : "ty:" + normalizeTitleKey(mapped.title) + "|" + (mapped.year || "");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(mapped);
+    }
+    return out;
+  }
+
+  function parseCitationChaserCandidate(apiJson, source, opts) {
+    const list = parseCitationChaserCandidates(apiJson, source, Object.assign({}, opts || {}, { maxResults: 1 }));
+    return list.length ? list[0] : null;
   }
 
   function buildUnpaywallLookupUrl(doi, email) {
@@ -2995,13 +3365,20 @@
     reconstructOpenAlexAbstract,
     buildOpenAlexFrontierUrl,
     buildOpenAlexResolveWorkUrl,
+    indexLibraryItemsForLookup,
+    matchCandidateInLibrary,
     normalizeFrontierResults,
+    summarizeFrontierTelemetry,
+    filterFrontierResultsByLens,
+    renderFrontierTelemetryGaugeSVG,
     extractFrontierSeedsFromObjectives,
     formatFrontierDigestMD,
     formatHygieneReportMD,
     parseSelectedReferenceText,
+    parseBibliographyBlock,
     buildCitationChaserLookupUrls,
     parseCitationChaserCandidate,
+    parseCitationChaserCandidates,
     buildUnpaywallLookupUrl,
     extractUnpaywallPdfUrl,
     planZoteroImportItem,
