@@ -8,7 +8,7 @@
 
   const PREF_PREFIX = "extensions.zotero.library-sentinel.";
   const PLUGIN_ID = "zotero-library-sentinel";
-  const DEFAULT_VERSION = "1.3.11";
+  const DEFAULT_VERSION = "1.3.12";
   const XHTML_NS = "http://www.w3.org/1999/xhtml";
   const MENU_CLASS = "zls-injected-menu";
   const PANE_SECTION_ID = "library-sentinel-pane";
@@ -675,7 +675,13 @@
       for (let a = 0; a < attIds.length; a++) {
         const att = attMap.get(attIds[a]) || Zotero.Items.get(attIds[a]);
         if (!att || att.deleted || typeof att.isPDFAttachment !== "function" || !att.isPDFAttachment()) continue;
-        const fn = att.attachmentFilename || "";
+        let fn = "";
+        try {
+          fn = att.attachmentFilename || "";
+        } catch (_) {
+          // Cross-OS linked file paths (e.g. Windows B:\... on Linux) throw NS_ERROR_FILE_UNRECOGNIZED_PATH
+          fn = "";
+        }
         if (!fn) continue;
         attachments.push({
           id: att.id,
@@ -1786,7 +1792,12 @@
       for (let i = 0; i < attIds.length; i++) {
         const att = Zotero.Items.get(attIds[i]);
         if (!att || att.deleted || typeof att.isPDFAttachment !== "function" || !att.isPDFAttachment()) continue;
-        const fn = att.attachmentFilename || "";
+        let fn = "";
+        try {
+          fn = att.attachmentFilename || "";
+        } catch (_) {
+          fn = "";
+        }
         if (!fn) continue;
         out.push({
           id: att.id,
@@ -2654,7 +2665,11 @@
               if (!parent || parent.deleted) return;
               const norm = normalizeZoteroItem(parent, Zotero);
               if (!norm) return;
-              const curName = typeof att.attachmentFilename === "string" ? att.attachmentFilename : (att.getField ? String(att.getField("title") || "") : "");
+              let curName = "";
+              try {
+                curName = typeof att.attachmentFilename === "string" ? att.attachmentFilename : "";
+              } catch (_) {}
+              if (!curName && att.getField) curName = String(att.getField("title") || "");
               const plan = core.lintAttachmentFilenames([{
                 id: att.id,
                 key: att.key,

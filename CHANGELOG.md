@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.3.12] - 2026-12-31
+
+- Guard cross-OS Windows linked-file attachmentFilename reads across library hygiene audits, PDF filename linting, and auto-rename observers against Zotero 11 PathUtils.filename NS_ERROR_FILE_UNRECOGNIZED_PATH throws.
+
 ## [1.3.11] - 2026-12-31
 
 - Dual-Open ([Open PDF | ⧉]) standalone Reader window pop-out clusters across Hygiene & Duplicate rows, 12-workspace L3 Synthesis Matrix Suite Menu integration, and cross-iframe Orb positioning parity.
