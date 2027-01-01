@@ -3705,6 +3705,7 @@
         state.showGuide = false;
         queueMicrotask(() => {
           AporiaPipelineGuideZotero.openStudioGuideDialog(document, "library-sentinel", {
+            initialTab: state.tab || state.activeTab || "hygiene-overview",
             actions: [
               {
                 label: "🧪 Load Sample Audit",

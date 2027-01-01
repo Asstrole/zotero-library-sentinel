@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.3.14] - 2027-01-01
+
+- Upgraded in-suite Library Sentinel [?] Visual Studio Guide (7-Channel Hygiene, 3-way OpenAlex Living Frontier snowballing, 3-Mode _Frontier_Inbox Destination Browser, 1–25 Multi-Reference Bibliography Chaser) with active-tab [?] routing and full GitHub README documentation parity.
+
 ## [1.3.13] - 2027-01-01
 
 - Multi-reference wrapped-DOI & running-header hygiene in shared Citation Chaser / Sentinel Core, 100% zero-<select>/<menulist> Zotero Avionics custom selectors, live Dark/Light overlay theme watcher, and 4-Archetype Avionics de-pilling.
