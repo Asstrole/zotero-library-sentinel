@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.3.15] - 2027-01-02
+
+### Added & Improved
+- Summit Cohesion & Discovery Release: Native PRISMA 2020 flow modal, `.ris`/`.bib`/`.nbib` screening intake, Missing-From-Collection recommender, Broken-Link Relinker, Scanned-PDF pre-flight, Fuzzy/Auto-Tag Cleaner, standalone 2-Document Dual-PDF Comparison Stage (`dual-pdf-window.xhtml`), `/aporia-atelier/sentinel-sync` loopback session/queue parity & L0 Study Chronicle integration, and Studio Guide v10.
+
 ## [1.3.14] - 2027-01-01
 
 - Upgraded in-suite Library Sentinel [?] Visual Studio Guide (7-Channel Hygiene, 3-way OpenAlex Living Frontier snowballing, 3-Mode _Frontier_Inbox Destination Browser, 1–25 Multi-Reference Bibliography Chaser) with active-tab [?] routing and full GitHub README documentation parity.

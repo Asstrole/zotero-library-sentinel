@@ -1,0 +1,19 @@
+<window id="zls-article-browser-window"
+        windowtype="zls-article-browser-window"
+        title="Library Sentinel — Article Browser"
+        onload="window.SentinelArticleBrowserUI &amp;&amp; window.SentinelArticleBrowserUI.init()"
+        xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        xmlns:html="http://www.w3.org/1999/xhtml">
+  <html:link rel="stylesheet" href="chrome://library-sentinel/content/sentinel-window.css?rev=26"/>
+  <html:div id="zls-browser-root" class="zls-article-browser-root">
+    <html:div id="zls-browser-bar" class="zls-article-browser-bar"></html:div>
+  </html:div>
+  <browser id="zls-article-browser-frame"
+           type="content"
+           remote="true"
+           maychangeremoteness="true"
+           flex="1"/>
+  <html:script src="chrome://library-sentinel/content/pipeline-guide-core.js?rev=2"></html:script>
+  <html:script src="chrome://library-sentinel/content/pipeline-guide-zotero.js?rev=2"></html:script>
+  <html:script src="chrome://library-sentinel/content/article-browser.js?rev=2"></html:script>
+</window>

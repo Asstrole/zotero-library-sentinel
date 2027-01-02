@@ -1,12 +1,14 @@
 library-sentinel-tools-open =
-    .label = Library Sentinel: Open Hygiene Workspace…
+    .label = Library Sentinel: Literature Discovery & Hygiene…
 library-sentinel-item-apa7 =
     .label = Library Sentinel: Apply APA 7 Sentence Case
 library-sentinel-item-preprint =
     .label = Library Sentinel: Check Preprint Upgrade (Crossref)…
+library-sentinel-item-harvest =
+    .label = 📚 Harvest References in Library Sentinel
 library-sentinel-collection-audit =
     .label = Library Sentinel: Audit Collection Hygiene…
 library-sentinel-pane-header =
     .label = Library Sentinel
 library-sentinel-pane-sidenav =
-    .tooltiptext = Library Sentinel — APA 7 Case, Preprints & Library Hygiene
+    .tooltiptext = Library Sentinel — Literature Discovery, Citation Chaser & Hygiene

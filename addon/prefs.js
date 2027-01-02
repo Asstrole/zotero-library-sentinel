@@ -5,3 +5,4 @@ pref("extensions.zotero.library-sentinel.themeMode", "auto");
 pref("extensions.zotero.library-sentinel.attachmentRenamePattern", "{{authorYear}} - {{title}}");
 pref("extensions.zotero.library-sentinel.enableCustomColumn", true);
 pref("extensions.zotero.library-sentinel.autoRenameOnImport", false);
+pref("extensions.zotero.library-sentinel.institutionalProxyPrefix", "");

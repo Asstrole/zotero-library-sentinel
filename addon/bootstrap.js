@@ -13,6 +13,7 @@ async function startup({ id, version, rootURI }, reason) {
   ) {
     try {
       Services.obs.notifyObservers(null, "startupcache-invalidate");
+      Services.obs.notifyObservers(null, "chrome-flush-caches");
     } catch (_) {}
   }
 
@@ -25,7 +26,7 @@ async function startup({ id, version, rootURI }, reason) {
     ["locale", "library-sentinel", "en-US", rootURI + "locale/en-US/"],
   ]);
 
-  const verQ = `?v=${encodeURIComponent(version || "1.3.14")}`;
+  const verQ = `?v=${encodeURIComponent(version || "1.3.15")}`;
   const isUriLoadError = (err) => {
     if (!err) return false;
     const name = String(err.name || "");
